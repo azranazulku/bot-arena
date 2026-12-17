@@ -78,6 +78,7 @@ pub enum StepEvent {
 }
 
 /// CPU state: 32 general-purpose registers and the program counter.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cpu {
     regs: [u32; 32],
     pub pc: u32,

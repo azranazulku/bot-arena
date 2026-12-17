@@ -4,7 +4,9 @@
 mod cpu;
 mod memory;
 mod trap;
+mod vm;
 
 pub use cpu::{Cpu, StepEvent};
 pub use memory::Memory;
 pub use trap::Trap;
+pub use vm::{RunOutcome, Vm};
