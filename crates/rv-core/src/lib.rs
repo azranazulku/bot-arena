@@ -1,4 +1,14 @@
 #![forbid(unsafe_code)]
+// Guest input must never cause a panic, so constructs that can panic are rejected.
+#![deny(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::unreachable,
+    clippy::todo,
+    clippy::unimplemented
+)]
 //! A small RV32IM emulator core. Guest errors are reported as a [`Trap`], never as a panic.
 
 mod cpu;

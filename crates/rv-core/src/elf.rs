@@ -219,6 +219,7 @@ fn read_u32(data: &[u8], offset: u32) -> Result<u32, ElfError> {
 }
 
 #[cfg(test)]
+#[allow(clippy::indexing_slicing, clippy::unwrap_used)]
 mod tests {
     use super::*;
     use crate::{RunOutcome, Vm};

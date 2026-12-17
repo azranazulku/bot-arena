@@ -92,7 +92,7 @@ impl Cpu {
 
     /// Reads a register.
     pub fn reg(&self, reg: Reg) -> u32 {
-        self.regs[reg as usize]
+        self.read_reg(reg as usize)
     }
 
     /// Writes a register. Writes to [`Reg::Zero`] are discarded.
@@ -115,8 +115,8 @@ impl Cpu {
         let rd = ((inst >> 7) & 0x1F) as usize;
         let funct3 = (inst >> 12) & 0x7;
         let funct7 = inst >> 25;
-        let rs1 = self.regs[((inst >> 15) & 0x1F) as usize];
-        let rs2 = self.regs[((inst >> 20) & 0x1F) as usize];
+        let rs1 = self.read_reg(((inst >> 15) & 0x1F) as usize);
+        let rs2 = self.read_reg(((inst >> 20) & 0x1F) as usize);
 
         // Execute: compute the next pc and the value for rd, if the instruction has one.
         let return_addr = self.pc.wrapping_add(4);
@@ -182,10 +182,19 @@ impl Cpu {
         Ok(event)
     }
 
+    // Register numbers are 5-bit instruction fields or `Reg` values, so they are always
+    // below 32. Using `get` keeps the accessors free of panics without relying on that.
+
+    fn read_reg(&self, index: usize) -> u32 {
+        self.regs.get(index).copied().unwrap_or(0)
+    }
+
     /// Writes a register. Writes to x0 are discarded, so it always reads as zero.
-    fn write_reg(&mut self, rd: usize, value: u32) {
-        if rd != 0 {
-            self.regs[rd] = value;
+    fn write_reg(&mut self, index: usize, value: u32) {
+        if index != 0
+            && let Some(reg) = self.regs.get_mut(index)
+        {
+            *reg = value;
         }
     }
 }
@@ -309,6 +318,7 @@ fn muldiv(funct3: u32, lhs: u32, rhs: u32) -> Result<u32, Trap> {
 }
 
 #[cfg(test)]
+#[allow(clippy::panic, clippy::unwrap_used)]
 mod tests {
     use super::*;
 
