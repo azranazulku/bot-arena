@@ -1,6 +1,6 @@
 # Builds the official rv32ui and rv32um tests as ELF files for the Bot Arena emulator.
 
-include ../toolchain.mk
+include ../../sdk/c/toolchain.mk
 
 ISA_DIR := ../riscv-tests/isa
 BUILD_DIR := build

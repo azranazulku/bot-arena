@@ -1,4 +1,4 @@
-# RISC-V toolchain settings shared by the test Makefiles.
+# RISC-V toolchain settings, shared by the SDK and the test Makefiles.
 #
 # On macOS, Apple's clang has no RISC-V target, so LLVM and LLD from Homebrew are used.
 # Elsewhere clang and ld.lld are taken from PATH. Override CLANG or LD_LLD to use others:

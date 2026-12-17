@@ -1,6 +1,6 @@
 # Builds the C smoke test as an ELF file for the Bot Arena emulator.
 
-include ../toolchain.mk
+include ../../sdk/c/toolchain.mk
 
 BUILD_DIR := build
 CFLAGS := -std=c11 -O1 -Wall -Wextra -Werror -ffreestanding -fno-builtin
