@@ -4,6 +4,8 @@ use crate::{Memory, Trap};
 const OPCODE_OP_IMM: u32 = 0b001_0011;
 /// Register-register instructions (ADD, SUB, SLT, ...).
 const OPCODE_OP: u32 = 0b011_0011;
+const OPCODE_LOAD: u32 = 0b000_0011;
+const OPCODE_STORE: u32 = 0b010_0011;
 const OPCODE_LUI: u32 = 0b011_0111;
 const OPCODE_AUIPC: u32 = 0b001_0111;
 const OPCODE_JAL: u32 = 0b110_1111;
@@ -20,6 +22,13 @@ const FUNCT3_XOR: u32 = 0b100;
 const FUNCT3_SRL_SRA: u32 = 0b101;
 const FUNCT3_OR: u32 = 0b110;
 const FUNCT3_AND: u32 = 0b111;
+
+// funct3 values that select the width of a load or store.
+const FUNCT3_BYTE: u32 = 0b000;
+const FUNCT3_HALF: u32 = 0b001;
+const FUNCT3_WORD: u32 = 0b010;
+const FUNCT3_BYTE_UNSIGNED: u32 = 0b100;
+const FUNCT3_HALF_UNSIGNED: u32 = 0b101;
 
 // funct3 values of the jump and branch instructions.
 const FUNCT3_JALR: u32 = 0b000;
@@ -49,9 +58,12 @@ impl Cpu {
 
     /// Fetches, decodes and executes a single instruction.
     ///
-    /// On a trap, the registers and `pc` are left unchanged.
-    pub fn step(&mut self, mem: &Memory) -> Result<(), Trap> {
-        // Fetch
+    /// On a trap, the registers, `pc` and memory are left unchanged.
+    pub fn step(&mut self, mem: &mut Memory) -> Result<(), Trap> {
+        // Fetch. Without the C extension, instruction addresses are multiples of 4.
+        if !self.pc.is_multiple_of(4) {
+            return Err(Trap::MisalignedFetch);
+        }
         let inst = mem.read_u32(self.pc)?;
 
         // Decode
@@ -75,6 +87,11 @@ impl Cpu {
                 };
                 Some(alu(funct3, funct7, rs1, imm_i(inst))?)
             }
+            OPCODE_LOAD => Some(load(mem, funct3, rs1.wrapping_add(imm_i(inst)))?),
+            OPCODE_STORE => {
+                store(mem, funct3, rs1.wrapping_add(imm_s(inst)), rs2)?;
+                None
+            }
             OPCODE_LUI => Some(imm_u(inst)),
             OPCODE_AUIPC => Some(self.pc.wrapping_add(imm_u(inst))),
             OPCODE_JAL => {
@@ -95,7 +112,8 @@ impl Cpu {
             _ => return Err(Trap::IllegalInstruction),
         };
 
-        // Without the C extension, every instruction address is a multiple of 4.
+        // Only jumps and taken branches can fail this check; stores never reach it
+        // with a misaligned target, so a trap here leaves memory unchanged too.
         if !next_pc.is_multiple_of(4) {
             return Err(Trap::MisalignedFetch);
         }
@@ -124,6 +142,12 @@ fn imm_i(inst: u32) -> u32 {
     ((inst as i32) >> 20) as u32
 }
 
+/// S-type: imm[11:5] in bits 31:25, imm[4:0] in bits 11:7.
+fn imm_s(inst: u32) -> u32 {
+    let upper = ((inst as i32) >> 25) as u32;
+    (upper << 5) | ((inst >> 7) & 0x1F)
+}
+
 /// U-type: imm[31:12] in bits 31:12; the low 12 bits are zero.
 fn imm_u(inst: u32) -> u32 {
     inst & 0xFFFF_F000
@@ -139,6 +163,29 @@ fn imm_b(inst: u32) -> u32 {
 fn imm_j(inst: u32) -> u32 {
     let sign = ((inst as i32) >> 31) as u32;
     (sign << 20) | (inst & 0x000F_F000) | ((inst >> 20) & 0x1) << 11 | ((inst >> 21) & 0x3FF) << 1
+}
+
+/// Loads a value and extends it to 32 bits. Undefined widths are illegal instructions.
+fn load(mem: &Memory, funct3: u32, addr: u32) -> Result<u32, Trap> {
+    match funct3 {
+        // Casting through a signed type makes the widening cast copy the sign bit.
+        FUNCT3_BYTE => mem.read_u8(addr).map(|value| value as i8 as u32),
+        FUNCT3_HALF => mem.read_u16(addr).map(|value| value as i16 as u32),
+        FUNCT3_WORD => mem.read_u32(addr),
+        FUNCT3_BYTE_UNSIGNED => mem.read_u8(addr).map(u32::from),
+        FUNCT3_HALF_UNSIGNED => mem.read_u16(addr).map(u32::from),
+        _ => Err(Trap::IllegalInstruction),
+    }
+}
+
+/// Stores the low bits of `value`. Undefined widths are illegal instructions.
+fn store(mem: &mut Memory, funct3: u32, addr: u32, value: u32) -> Result<(), Trap> {
+    match funct3 {
+        FUNCT3_BYTE => mem.write_u8(addr, value as u8),
+        FUNCT3_HALF => mem.write_u16(addr, value as u16),
+        FUNCT3_WORD => mem.write_u32(addr, value),
+        _ => Err(Trap::IllegalInstruction),
+    }
 }
 
 /// Evaluates a branch condition. Undefined `funct3` values are illegal instructions.
@@ -197,9 +244,9 @@ mod tests {
 
     /// Runs `inst`, which must have the form `op x2, x1, imm`, with x1 = `x1`; returns x2.
     fn run_one(inst: u32, x1: u32) -> u32 {
-        let (mut cpu, mem) = setup(&[inst]);
+        let (mut cpu, mut mem) = setup(&[inst]);
         cpu.regs[1] = x1;
-        assert_eq!(cpu.step(&mem), Ok(()), "{inst:#x}");
+        assert_eq!(cpu.step(&mut mem), Ok(()), "{inst:#x}");
         assert_eq!(cpu.pc, BASE + 4);
         cpu.regs[2]
     }
@@ -209,7 +256,7 @@ mod tests {
         let mut mem = Memory::new();
         let mut addr = BASE;
         for &inst in program {
-            mem.put_u32(addr, inst);
+            mem.write_u32(addr, inst).unwrap();
             addr += 4;
         }
         (Cpu::new(BASE), mem)
@@ -219,9 +266,9 @@ mod tests {
     fn addi_adds_positive_immediate() {
         // Hand-checked encodings, so the test does not rely only on the helper:
         // addi x1, x0, 5 ; addi x2, x1, 7
-        let (mut cpu, mem) = setup(&[0x0050_0093, 0x0070_8113]);
-        assert_eq!(cpu.step(&mem), Ok(()));
-        assert_eq!(cpu.step(&mem), Ok(()));
+        let (mut cpu, mut mem) = setup(&[0x0050_0093, 0x0070_8113]);
+        assert_eq!(cpu.step(&mut mem), Ok(()));
+        assert_eq!(cpu.step(&mut mem), Ok(()));
         assert_eq!(cpu.regs[1], 5);
         assert_eq!(cpu.regs[2], 12);
         assert_eq!(cpu.pc, BASE + 8);
@@ -229,29 +276,29 @@ mod tests {
 
     #[test]
     fn addi_sign_extends_negative_immediate() {
-        let (mut cpu, mem) = setup(&[addi(1, 0, -1), addi(2, 3, -2048)]);
+        let (mut cpu, mut mem) = setup(&[addi(1, 0, -1), addi(2, 3, -2048)]);
         cpu.regs[3] = 3000;
-        assert_eq!(cpu.step(&mem), Ok(()));
-        assert_eq!(cpu.step(&mem), Ok(()));
+        assert_eq!(cpu.step(&mut mem), Ok(()));
+        assert_eq!(cpu.step(&mut mem), Ok(()));
         assert_eq!(cpu.regs[1], 0xFFFF_FFFF);
         assert_eq!(cpu.regs[2], 952);
     }
 
     #[test]
     fn x0_stays_zero() {
-        let (mut cpu, mem) = setup(&[addi(0, 0, 5)]);
-        assert_eq!(cpu.step(&mem), Ok(()));
+        let (mut cpu, mut mem) = setup(&[addi(0, 0, 5)]);
+        assert_eq!(cpu.step(&mut mem), Ok(()));
         assert_eq!(cpu.regs[0], 0);
         assert_eq!(cpu.pc, BASE + 4);
     }
 
     #[test]
     fn addi_wraps_on_overflow() {
-        let (mut cpu, mem) = setup(&[addi(1, 1, 1), addi(2, 2, 1)]);
+        let (mut cpu, mut mem) = setup(&[addi(1, 1, 1), addi(2, 2, 1)]);
         cpu.regs[1] = u32::MAX;
         cpu.regs[2] = i32::MAX as u32;
-        assert_eq!(cpu.step(&mem), Ok(()));
-        assert_eq!(cpu.step(&mem), Ok(()));
+        assert_eq!(cpu.step(&mut mem), Ok(()));
+        assert_eq!(cpu.step(&mut mem), Ok(()));
         assert_eq!(cpu.regs[1], 0);
         assert_eq!(cpu.regs[2], 0x8000_0000);
     }
@@ -351,9 +398,9 @@ mod tests {
                 if upper == 0x00 || (upper == 0x20 && funct3 == SRLI_SRAI) {
                     continue;
                 }
-                let (mut cpu, mem) = setup(&[encode_op_imm(funct3, 2, 1, (upper << 5) | 3)]);
+                let (mut cpu, mut mem) = setup(&[encode_op_imm(funct3, 2, 1, (upper << 5) | 3)]);
                 assert_eq!(
-                    cpu.step(&mem),
+                    cpu.step(&mut mem),
                     Err(Trap::IllegalInstruction),
                     "funct3={funct3} imm[11:5]={upper:#x}"
                 );
@@ -370,10 +417,10 @@ mod tests {
 
     /// Runs `op x3, x1, x2` with the given operands; returns x3.
     fn run_op(inst: u32, x1: u32, x2: u32) -> u32 {
-        let (mut cpu, mem) = setup(&[inst]);
+        let (mut cpu, mut mem) = setup(&[inst]);
         cpu.regs[1] = x1;
         cpu.regs[2] = x2;
-        assert_eq!(cpu.step(&mem), Ok(()), "{inst:#x}");
+        assert_eq!(cpu.step(&mut mem), Ok(()), "{inst:#x}");
         assert_eq!(cpu.pc, BASE + 4);
         cpu.regs[3]
     }
@@ -465,9 +512,9 @@ mod tests {
                 if valid {
                     continue;
                 }
-                let (mut cpu, mem) = setup(&[encode_op(funct7, funct3)]);
+                let (mut cpu, mut mem) = setup(&[encode_op(funct7, funct3)]);
                 assert_eq!(
-                    cpu.step(&mem),
+                    cpu.step(&mut mem),
                     Err(Trap::IllegalInstruction),
                     "funct7={funct7:#x} funct3={funct3}"
                 );
@@ -512,10 +559,10 @@ mod tests {
 
     /// Runs `inst` with the given x1 and x2, expecting no trap.
     fn run_with(inst: u32, x1: u32, x2: u32) -> Cpu {
-        let (mut cpu, mem) = setup(&[inst]);
+        let (mut cpu, mut mem) = setup(&[inst]);
         cpu.regs[1] = x1;
         cpu.regs[2] = x2;
-        assert_eq!(cpu.step(&mem), Ok(()), "{inst:#x}");
+        assert_eq!(cpu.step(&mut mem), Ok(()), "{inst:#x}");
         cpu
     }
 
@@ -598,8 +645,8 @@ mod tests {
 
     #[test]
     fn jalr_with_nonzero_funct3_traps() {
-        let (mut cpu, mem) = setup(&[jalr(1, 0, 8) | (1 << 12)]);
-        assert_eq!(cpu.step(&mem), Err(Trap::IllegalInstruction));
+        let (mut cpu, mut mem) = setup(&[jalr(1, 0, 8) | (1 << 12)]);
+        assert_eq!(cpu.step(&mut mem), Err(Trap::IllegalInstruction));
     }
 
     #[test]
@@ -646,8 +693,8 @@ mod tests {
     #[test]
     fn undefined_branch_funct3_traps() {
         for funct3 in [2, 3] {
-            let (mut cpu, mem) = setup(&[branch(funct3, 1, 2, 8)]);
-            assert_eq!(cpu.step(&mem), Err(Trap::IllegalInstruction));
+            let (mut cpu, mut mem) = setup(&[branch(funct3, 1, 2, 8)]);
+            assert_eq!(cpu.step(&mut mem), Err(Trap::IllegalInstruction));
         }
     }
 
@@ -660,8 +707,8 @@ mod tests {
             jalr(1, 0, 3), // still misaligned after the lowest bit is cleared
             branch(BEQ, 1, 2, 2),
         ] {
-            let (mut cpu, mem) = setup(&[inst]);
-            assert_eq!(cpu.step(&mem), Err(Trap::MisalignedFetch), "{inst:#x}");
+            let (mut cpu, mut mem) = setup(&[inst]);
+            assert_eq!(cpu.step(&mut mem), Err(Trap::MisalignedFetch), "{inst:#x}");
             assert_eq!(cpu.pc, BASE);
             assert_eq!(cpu.regs, [0; 32], "the link register must not be written");
         }
@@ -675,7 +722,7 @@ mod tests {
     #[test]
     fn loop_sums_one_to_ten() {
         let add_x1_x1_x2 = 0x0020_80B3;
-        let (mut cpu, mem) = setup(&[
+        let (mut cpu, mut mem) = setup(&[
             addi(1, 0, 0),         //       sum = 0
             addi(2, 0, 1),         //       i = 1
             addi(3, 0, 10),        //       last = 10
@@ -688,7 +735,7 @@ mod tests {
         let mut steps = 0;
         while cpu.pc != end {
             assert!(steps < 100, "program did not finish");
-            assert_eq!(cpu.step(&mem), Ok(()));
+            assert_eq!(cpu.step(&mut mem), Ok(()));
             steps += 1;
         }
 
@@ -696,12 +743,232 @@ mod tests {
         assert_eq!(steps, 3 + 10 * 3);
     }
 
+    /// Address used as the data area in load/store tests.
+    const DATA: u32 = 0x0002_0000;
+
+    // Hand-checked encodings of `load x2, 8(x1)` and `store x2, 8(x1)`.
+    const LB: u32 = 0x0080_8103;
+    const LH: u32 = 0x0080_9103;
+    const LW: u32 = 0x0080_A103;
+    const LBU: u32 = 0x0080_C103;
+    const LHU: u32 = 0x0080_D103;
+    const SB: u32 = 0x0020_8423;
+    const SH: u32 = 0x0020_9423;
+    const SW: u32 = 0x0020_A423;
+
+    /// Replaces the offset of an encoded load (I-type immediate).
+    fn load_at(inst: u32, offset: i32) -> u32 {
+        (inst & 0x000F_FFFF) | ((offset as u32) << 20)
+    }
+
+    /// Replaces the offset of an encoded store (S-type immediate).
+    fn store_at(inst: u32, offset: i32) -> u32 {
+        let o = offset as u32;
+        (inst & 0x01FF_F07F) | ((o >> 5) & 0x7F) << 25 | (o & 0x1F) << 7
+    }
+
+    /// Runs a load with `word` stored at DATA + 8 and x1 = DATA; returns x2.
+    fn run_load(inst: u32, word: u32) -> u32 {
+        let (mut cpu, mut mem) = setup(&[inst]);
+        mem.write_u32(DATA + 8, word).unwrap();
+        cpu.regs[1] = DATA;
+        assert_eq!(cpu.step(&mut mem), Ok(()), "{inst:#x}");
+        assert_eq!(cpu.pc, BASE + 4);
+        cpu.regs[2]
+    }
+
+    /// Runs a store of `value` over a word of all ones at DATA + 8; returns that word.
+    fn run_store(inst: u32, value: u32) -> u32 {
+        let (mut cpu, mut mem) = setup(&[inst]);
+        mem.write_u32(DATA + 8, 0xFFFF_FFFF).unwrap();
+        cpu.regs[1] = DATA;
+        cpu.regs[2] = value;
+        assert_eq!(cpu.step(&mut mem), Ok(()), "{inst:#x}");
+        assert_eq!(cpu.pc, BASE + 4);
+        mem.read_u32(DATA + 8).unwrap()
+    }
+
+    #[test]
+    fn load_store_helpers_match_known_encodings() {
+        assert_eq!(load_at(LW, -4), 0xFFC0_A103); // lw x2, -4(x1)
+        assert_eq!(store_at(SW, -4), 0xFE20_AE23); // sw x2, -4(x1)
+    }
+
+    #[test]
+    fn lw_loads_word() {
+        assert_eq!(run_load(LW, 0x89AB_CDEF), 0x89AB_CDEF);
+    }
+
+    #[test]
+    fn lb_sign_extends_and_lbu_zero_extends() {
+        assert_eq!(run_load(LB, 0x0000_00FF), 0xFFFF_FFFF);
+        assert_eq!(run_load(LBU, 0x0000_00FF), 0x0000_00FF);
+        // Only the addressed byte matters.
+        assert_eq!(run_load(LB, 0xFFFF_FF7F), 0x7F);
+        assert_eq!(run_load(LBU, 0xFFFF_FF7F), 0x7F);
+    }
+
+    #[test]
+    fn lh_sign_extends_and_lhu_zero_extends() {
+        assert_eq!(run_load(LH, 0x0000_8001), 0xFFFF_8001);
+        assert_eq!(run_load(LHU, 0x0000_8001), 0x0000_8001);
+        assert_eq!(run_load(LH, 0xFFFF_7FFF), 0x7FFF);
+        assert_eq!(run_load(LHU, 0xFFFF_7FFF), 0x7FFF);
+    }
+
+    #[test]
+    fn stores_write_only_their_own_width() {
+        assert_eq!(run_store(SB, 0x1234_5678), 0xFFFF_FF78);
+        assert_eq!(run_store(SH, 0x1234_5678), 0xFFFF_5678);
+        assert_eq!(run_store(SW, 0x1234_5678), 0x1234_5678);
+    }
+
+    #[test]
+    fn load_and_store_offsets_are_decoded_and_sign_extended() {
+        // Each power of two exercises a single immediate bit.
+        for offset in (0..11).map(|bit| 1 << bit).chain([0, -1, -4, -2048]) {
+            let target = DATA.wrapping_add_signed(offset);
+
+            let (mut cpu, mut mem) = setup(&[store_at(SB, offset), load_at(LBU, offset)]);
+            cpu.regs[1] = DATA;
+            cpu.regs[2] = 0xAB;
+            assert_eq!(cpu.step(&mut mem), Ok(()));
+            assert_eq!(mem.read_u8(target), Ok(0xAB), "{offset}");
+
+            mem.write_u8(target, 0xCD).unwrap();
+            assert_eq!(cpu.step(&mut mem), Ok(()));
+            assert_eq!(cpu.regs[2], 0xCD, "{offset}");
+        }
+    }
+
+    #[test]
+    fn last_byte_is_accessible_and_the_next_one_faults() {
+        let last = Memory::STACK_TOP - 1;
+        let (mut cpu, mut mem) = setup(&[
+            store_at(SB, 0),
+            load_at(LBU, 0),
+            store_at(SB, 1), // one past the end
+        ]);
+        cpu.regs[1] = last;
+        cpu.regs[2] = 0xAB;
+        assert_eq!(cpu.step(&mut mem), Ok(()));
+        cpu.regs[2] = 0;
+        assert_eq!(cpu.step(&mut mem), Ok(()));
+        assert_eq!(cpu.regs[2], 0xAB);
+        assert_eq!(cpu.step(&mut mem), Err(Trap::MemoryFault));
+
+        let (mut cpu, mut mem) = setup(&[load_at(LBU, 1)]);
+        cpu.regs[1] = last;
+        assert_eq!(cpu.step(&mut mem), Err(Trap::MemoryFault));
+    }
+
+    /// Asserts that `inst` traps with x1 = `x1`, leaving the CPU unchanged.
+    fn assert_traps(inst: u32, x1: u32, expected: Trap) {
+        let (mut cpu, mut mem) = setup(&[inst]);
+        cpu.regs[1] = x1;
+        let regs = cpu.regs;
+        assert_eq!(cpu.step(&mut mem), Err(expected), "{inst:#x} x1={x1:#x}");
+        assert_eq!(cpu.pc, BASE);
+        assert_eq!(cpu.regs, regs);
+    }
+
+    #[test]
+    fn misaligned_loads_and_stores_trap() {
+        for inst in [LH, LHU, SH] {
+            assert_traps(inst, DATA + 1, Trap::MisalignedAccess);
+        }
+        for inst in [LW, SW] {
+            for misalignment in 1..4 {
+                assert_traps(inst, DATA + misalignment, Trap::MisalignedAccess);
+            }
+        }
+    }
+
+    #[test]
+    fn out_of_range_loads_and_stores_trap() {
+        for inst in [LB, LH, LW, LBU, LHU, SB, SH, SW] {
+            for x1 in [0, Memory::STACK_TOP, u32::MAX - 11] {
+                assert_traps(inst, x1, Trap::MemoryFault);
+            }
+        }
+    }
+
+    #[test]
+    fn load_address_wraps_around() {
+        // 0xFFFFFFFC + 8 = 4, which is below the program base.
+        assert_traps(LW, 0xFFFF_FFFC, Trap::MemoryFault);
+    }
+
+    #[test]
+    fn load_into_x0_discards_value_but_still_traps() {
+        let lw_x0 = LW & !(0x1F << 7);
+        let (mut cpu, mut mem) = setup(&[lw_x0]);
+        mem.write_u32(DATA + 8, 7).unwrap();
+        cpu.regs[1] = DATA;
+        assert_eq!(cpu.step(&mut mem), Ok(()));
+        assert_eq!(cpu.regs[0], 0);
+        assert_traps(lw_x0, 0, Trap::MemoryFault);
+    }
+
+    #[test]
+    fn undefined_load_and_store_widths_trap() {
+        let with_funct3 = |inst: u32, funct3: u32| (inst & !(7 << 12)) | (funct3 << 12);
+        for funct3 in [3, 6, 7] {
+            assert_traps(with_funct3(LB, funct3), DATA, Trap::IllegalInstruction);
+        }
+        for funct3 in 3..8 {
+            assert_traps(with_funct3(SB, funct3), DATA, Trap::IllegalInstruction);
+        }
+    }
+
+    #[test]
+    fn misaligned_pc_traps_as_fetch() {
+        let mut mem = Memory::new();
+        let mut cpu = Cpu::new(BASE + 2);
+        assert_eq!(cpu.step(&mut mem), Err(Trap::MisalignedFetch));
+    }
+
+    #[test]
+    fn program_sums_array_and_stores_result() {
+        let values = [3i32, -7, 20, 100, -16];
+        let result_addr = DATA + 20;
+        let (mut cpu, mut mem) = setup(&[
+            0x0002_00B7,            //       lui  x1, 0x20     ; ptr = DATA
+            addi(2, 1, 20),         //       addi x2, x1, 20   ; end = ptr + 5 * 4
+            addi(3, 0, 0),          //       addi x3, x0, 0    ; sum = 0
+            0x0000_A203,            // loop: lw   x4, 0(x1)
+            0x0041_81B3,            //       add  x3, x3, x4
+            addi(1, 1, 4),          //       addi x1, x1, 4
+            branch(BNE, 1, 2, -12), //      bne  x1, x2, loop
+            0x0031_2023,            //       sw   x3, 0(x2)
+        ]);
+        let mut addr = DATA;
+        for value in values {
+            mem.write_u32(addr, value as u32).unwrap();
+            addr += 4;
+        }
+        let end = BASE + 8 * 4;
+
+        let mut steps = 0;
+        while cpu.pc != end {
+            assert!(steps < 100, "program did not finish");
+            assert_eq!(cpu.step(&mut mem), Ok(()));
+            steps += 1;
+        }
+
+        assert_eq!(mem.read_u32(result_addr), Ok(100));
+    }
+
     #[test]
     fn unknown_instruction_traps() {
         // All zeros, all ones, and fadd.s f1, f0, f0 (floating point is never supported).
         for inst in [0x0000_0000, 0xFFFF_FFFF, 0x0000_00D3] {
-            let (mut cpu, mem) = setup(&[inst]);
-            assert_eq!(cpu.step(&mem), Err(Trap::IllegalInstruction), "{inst:#x}");
+            let (mut cpu, mut mem) = setup(&[inst]);
+            assert_eq!(
+                cpu.step(&mut mem),
+                Err(Trap::IllegalInstruction),
+                "{inst:#x}"
+            );
             assert_eq!(cpu.pc, BASE, "pc must stay on the faulting instruction");
             assert_eq!(cpu.regs, [0; 32]);
         }
@@ -709,10 +976,10 @@ mod tests {
 
     #[test]
     fn pc_outside_memory_traps() {
-        let mem = Memory::new();
+        let mut mem = Memory::new();
         for pc in [0, Memory::SIZE, 0xFFFF_FFFC] {
             let mut cpu = Cpu::new(pc);
-            assert_eq!(cpu.step(&mem), Err(Trap::MemoryFault), "{pc:#x}");
+            assert_eq!(cpu.step(&mut mem), Err(Trap::MemoryFault), "{pc:#x}");
             assert_eq!(cpu.pc, pc);
         }
     }
