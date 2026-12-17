@@ -3,5 +3,9 @@
 version = 4
 
 [[package]]
+name = "arena-engine"
+version = "0.1.0"
+
+[[package]]
 name = "rv-core"
 version = "0.1.0"
