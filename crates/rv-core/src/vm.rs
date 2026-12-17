@@ -1,4 +1,4 @@
-use crate::{Cpu, Memory, StepEvent, Trap};
+use crate::{Cpu, ElfError, Memory, StepEvent, Trap, elf};
 
 /// Why [`Vm::run`] returned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,6 +23,15 @@ impl Vm {
     /// Creates a VM with no fuel.
     pub fn new(cpu: Cpu, mem: Memory) -> Self {
         Self { cpu, mem, fuel: 0 }
+    }
+
+    /// Loads an ELF executable into a new VM.
+    ///
+    /// `pc` is set to the entry point and `sp` to [`Memory::STACK_TOP`]. Anything the
+    /// loader does not fully recognise is rejected; see [`ElfError`].
+    pub fn from_elf(file: &[u8]) -> Result<Self, ElfError> {
+        let (cpu, mem) = elf::load(file)?;
+        Ok(Self::new(cpu, mem))
     }
 
     /// Runs until the program makes a call, traps, or has executed `fuel` instructions.

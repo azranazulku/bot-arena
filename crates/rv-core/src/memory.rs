@@ -4,8 +4,9 @@ use crate::Trap;
 
 /// Guest memory: 1 MiB, fixed size, little-endian.
 ///
-/// Every byte of an access must lie in `PROGRAM_BASE..STACK_TOP`, and the address
-/// must be a multiple of the access size; anything else returns a [`Trap`].
+/// Every byte of an access must lie in `PROGRAM_BASE..STACK_TOP`. The address of an 8,
+/// 16 or 32-bit access must also be a multiple of its size. Anything else returns a
+/// [`Trap`].
 pub struct Memory {
     bytes: Vec<u8>,
 }
@@ -49,6 +50,22 @@ impl Memory {
         self.write(addr, value.to_le_bytes())
     }
 
+    /// Copies `data` into memory. `addr` needs no alignment.
+    ///
+    /// Either all of `data` is written or, on a trap, none of it. An empty write touches
+    /// no memory, so it succeeds at any address.
+    pub fn write_bytes(&mut self, addr: u32, data: &[u8]) -> Result<(), Trap> {
+        if data.is_empty() {
+            return Ok(());
+        }
+        let len = u32::try_from(data.len()).map_err(|_| Trap::MemoryFault)?;
+        self.bytes
+            .get_mut(Self::range(addr, len)?)
+            .ok_or(Trap::MemoryFault)?
+            .copy_from_slice(data);
+        Ok(())
+    }
+
     fn read<const N: usize>(&self, addr: u32) -> Result<[u8; N], Trap> {
         self.bytes
             .get(Self::checked_range::<N>(addr)?)
@@ -69,12 +86,18 @@ impl Memory {
     /// An access that is both out of range and misaligned is a `MemoryFault`.
     fn checked_range<const N: usize>(addr: u32) -> Result<Range<usize>, Trap> {
         let size = N as u32;
-        let end = addr.checked_add(size).ok_or(Trap::MemoryFault)?;
-        if addr < Self::PROGRAM_BASE || end > Self::STACK_TOP {
-            return Err(Trap::MemoryFault);
-        }
+        let range = Self::range(addr, size)?;
         if !addr.is_multiple_of(size) {
             return Err(Trap::MisalignedAccess);
+        }
+        Ok(range)
+    }
+
+    /// Returns the index range of `addr..addr + len` if all of it is accessible.
+    pub(crate) fn range(addr: u32, len: u32) -> Result<Range<usize>, Trap> {
+        let end = addr.checked_add(len).ok_or(Trap::MemoryFault)?;
+        if addr < Self::PROGRAM_BASE || end > Self::STACK_TOP {
+            return Err(Trap::MemoryFault);
         }
         Ok(addr as usize..end as usize)
     }
@@ -145,6 +168,21 @@ mod tests {
         }
         assert_eq!(mem.read_u8(u32::MAX), Err(Trap::MemoryFault));
         assert!(mem.bytes.iter().all(|&byte| byte == 0));
+    }
+
+    #[test]
+    fn write_bytes_copies_all_or_nothing() {
+        let mut mem = Memory::new();
+        assert_eq!(mem.write_bytes(0x10001, &[1, 2, 3]), Ok(()));
+        assert_eq!(mem.bytes[0x10000..0x10005], [0, 1, 2, 3, 0]);
+
+        let last = Memory::STACK_TOP - 2;
+        assert_eq!(mem.write_bytes(last, &[4, 5]), Ok(()));
+        for addr in [last + 1, Memory::PROGRAM_BASE - 1, u32::MAX] {
+            assert_eq!(mem.write_bytes(addr, &[9, 9]), Err(Trap::MemoryFault));
+        }
+        assert!(!mem.bytes.contains(&9));
+        assert_eq!(mem.write_bytes(0, &[]), Ok(()));
     }
 
     #[test]

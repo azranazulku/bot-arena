@@ -77,6 +77,9 @@ pub enum StepEvent {
     Ecall,
 }
 
+/// Register number of the stack pointer.
+pub(crate) const SP: usize = 2;
+
 /// CPU state: 32 general-purpose registers and the program counter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cpu {
@@ -173,7 +176,7 @@ impl Cpu {
     }
 
     /// Writes a register. Writes to x0 are discarded, so it always reads as zero.
-    fn write_reg(&mut self, rd: usize, value: u32) {
+    pub(crate) fn write_reg(&mut self, rd: usize, value: u32) {
         if rd != 0 {
             self.regs[rd] = value;
         }
