@@ -1,6 +1,6 @@
 # Bot Arena
 
-[![CI](https://github.com/azranazulku/bot-arena/actions/workflows/ci.yml/badge.svg)](https://github.com/azranazulku/bot-arena/actions/workflows/ci.yml)
+[![CI](https://github.com/azranazulku/bot-arena/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/azranazulku/bot-arena/actions/workflows/ci.yml?branch=main)
 
 Bot Arena is a programming game in development. Players will write bots in C or Rust, compile them to RISC-V, and have them compete against each other. The bots run inside an emulator written for this project, which isolates them from the host, gives each one the same instruction budget, and makes every match reproducible.
 
@@ -21,6 +21,12 @@ You need a recent stable [Rust toolchain](https://rustup.rs).
 ```sh
 cargo test
 ```
+
+## Security
+
+Bots are treated as untrusted code. `rv-core` contains no unsafe Rust, and clippy rejects common panicking constructs in it. CI fuzzes the emulator and the ELF loader briefly on every push; see [fuzz/README.md](fuzz/README.md) to run the fuzzers yourself.
+
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## Design
 
