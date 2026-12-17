@@ -1,4 +1,4 @@
-use crate::{Memory, Trap};
+use crate::{Memory, Reg, Trap};
 
 /// Register-immediate instructions (ADDI, SLTI, XORI, ...).
 const OPCODE_OP_IMM: u32 = 0b001_0011;
@@ -77,9 +77,6 @@ pub enum StepEvent {
     Ecall,
 }
 
-/// Register number of the stack pointer.
-pub(crate) const SP: usize = 2;
-
 /// CPU state: 32 general-purpose registers and the program counter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cpu {
@@ -91,6 +88,16 @@ impl Cpu {
     /// Creates a CPU with all registers zeroed, starting at `pc`.
     pub fn new(pc: u32) -> Self {
         Self { regs: [0; 32], pc }
+    }
+
+    /// Reads a register.
+    pub fn reg(&self, reg: Reg) -> u32 {
+        self.regs[reg as usize]
+    }
+
+    /// Writes a register. Writes to [`Reg::Zero`] are discarded.
+    pub fn set_reg(&mut self, reg: Reg, value: u32) {
+        self.write_reg(reg as usize, value);
     }
 
     /// Fetches, decodes and executes a single instruction.
@@ -176,7 +183,7 @@ impl Cpu {
     }
 
     /// Writes a register. Writes to x0 are discarded, so it always reads as zero.
-    pub(crate) fn write_reg(&mut self, rd: usize, value: u32) {
+    fn write_reg(&mut self, rd: usize, value: u32) {
         if rd != 0 {
             self.regs[rd] = value;
         }

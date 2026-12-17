@@ -50,6 +50,18 @@ impl Memory {
         self.write(addr, value.to_le_bytes())
     }
 
+    /// Returns `len` bytes of memory. `addr` needs no alignment.
+    ///
+    /// An empty read touches no memory, so it succeeds at any address.
+    pub fn read_bytes(&self, addr: u32, len: u32) -> Result<&[u8], Trap> {
+        if len == 0 {
+            return Ok(&[]);
+        }
+        self.bytes
+            .get(Self::range(addr, len)?)
+            .ok_or(Trap::MemoryFault)
+    }
+
     /// Copies `data` into memory. `addr` needs no alignment.
     ///
     /// Either all of `data` is written or, on a trap, none of it. An empty write touches
@@ -183,6 +195,25 @@ mod tests {
         }
         assert!(!mem.bytes.contains(&9));
         assert_eq!(mem.write_bytes(0, &[]), Ok(()));
+    }
+
+    #[test]
+    fn read_bytes_checks_the_whole_range() {
+        let mut mem = Memory::new();
+        mem.write_bytes(0x10001, &[1, 2, 3]).unwrap();
+        assert_eq!(mem.read_bytes(0x10000, 5), Ok(&[0, 1, 2, 3, 0][..]));
+
+        let accessible = Memory::STACK_TOP - Memory::PROGRAM_BASE;
+        assert!(mem.read_bytes(Memory::PROGRAM_BASE, accessible).is_ok());
+        for (addr, len) in [
+            (Memory::PROGRAM_BASE, accessible + 1),
+            (Memory::PROGRAM_BASE - 1, 2),
+            (Memory::STACK_TOP, 1),
+            (0x10000, u32::MAX), // addr + len overflows
+        ] {
+            assert_eq!(mem.read_bytes(addr, len), Err(Trap::MemoryFault));
+        }
+        assert_eq!(mem.read_bytes(0, 0), Ok(&[][..]));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! A strict loader for 32-bit little-endian RISC-V executables.
 
-use crate::{Cpu, Memory, cpu::SP};
+use crate::{Cpu, Memory, Reg};
 
 /// Largest accepted file size in bytes (256 KiB).
 const MAX_FILE_SIZE: usize = 256 * 1024;
@@ -118,7 +118,7 @@ pub(crate) fn load(file: &[u8]) -> Result<(Cpu, Memory), ElfError> {
     }
 
     let mut cpu = Cpu::new(header.entry);
-    cpu.write_reg(SP, Memory::STACK_TOP);
+    cpu.set_reg(Reg::Sp, Memory::STACK_TOP);
     Ok((cpu, mem))
 }
 

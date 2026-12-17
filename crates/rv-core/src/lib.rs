@@ -4,11 +4,13 @@
 mod cpu;
 mod elf;
 mod memory;
+mod reg;
 mod trap;
 mod vm;
 
 pub use cpu::{Cpu, StepEvent};
 pub use elf::ElfError;
 pub use memory::Memory;
+pub use reg::Reg;
 pub use trap::Trap;
 pub use vm::{RunOutcome, Vm};

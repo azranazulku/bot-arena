@@ -1,4 +1,4 @@
-use crate::{Cpu, ElfError, Memory, StepEvent, Trap, elf};
+use crate::{Cpu, ElfError, Memory, Reg, StepEvent, Trap, elf};
 
 /// Why [`Vm::run`] returned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,6 +56,32 @@ impl Vm {
     /// Instructions left in the current budget.
     pub fn fuel_left(&self) -> u64 {
         self.fuel
+    }
+
+    /// Reads a register.
+    pub fn reg(&self, reg: Reg) -> u32 {
+        self.cpu.reg(reg)
+    }
+
+    /// Writes a register. Writes to [`Reg::Zero`] are discarded.
+    pub fn set_reg(&mut self, reg: Reg, value: u32) {
+        self.cpu.set_reg(reg, value);
+    }
+
+    /// Borrows a buffer from guest memory.
+    ///
+    /// `addr` and `len` may come straight from the program: a buffer that is not entirely
+    /// inside accessible memory is a [`Trap::MemoryFault`]. Callers should still limit
+    /// `len` where a call defines a maximum.
+    pub fn read_bytes(&self, addr: u32, len: u32) -> Result<&[u8], Trap> {
+        self.mem.read_bytes(addr, len)
+    }
+
+    /// Copies `data` into guest memory, with the same checks as [`Vm::read_bytes`].
+    ///
+    /// On a trap, nothing is written.
+    pub fn write_bytes(&mut self, addr: u32, data: &[u8]) -> Result<(), Trap> {
+        self.mem.write_bytes(addr, data)
     }
 }
 
@@ -177,6 +203,77 @@ mod tests {
         assert_eq!(vm.run(100), RunOutcome::Ecall);
         assert_eq!(vm.run(5), RunOutcome::OutOfFuel);
         assert_eq!(vm.fuel_left(), 0);
+    }
+
+    #[test]
+    fn registers_are_named_by_the_abi() {
+        // addi xN, x0, N for every register
+        let program: Vec<u32> = (0..32).map(|n| (n << 20) | (n << 7) | 0x13).collect();
+        let mut vm = vm(&program);
+        assert_eq!(vm.run(32), RunOutcome::OutOfFuel);
+
+        for (reg, number) in [
+            (Reg::Zero, 0),
+            (Reg::Ra, 1),
+            (Reg::Sp, 2),
+            (Reg::Gp, 3),
+            (Reg::Tp, 4),
+            (Reg::T0, 5),
+            (Reg::T2, 7),
+            (Reg::S0, 8),
+            (Reg::S1, 9),
+            (Reg::A0, 10),
+            (Reg::A7, 17),
+            (Reg::S2, 18),
+            (Reg::S11, 27),
+            (Reg::T3, 28),
+            (Reg::T6, 31),
+        ] {
+            assert_eq!(vm.reg(reg), number, "{reg:?}");
+        }
+    }
+
+    #[test]
+    fn set_reg_writes_registers_except_zero() {
+        let mut vm = vm(&[ECALL]);
+        vm.set_reg(Reg::A0, 7);
+        vm.set_reg(Reg::Zero, 7);
+        assert_eq!(vm.reg(Reg::A0), 7);
+        assert_eq!(vm.reg(Reg::Zero), 0);
+    }
+
+    #[test]
+    fn host_can_serve_a_call_through_the_public_api() {
+        // Passes a 3-byte buffer to call 9, then adds 1 to the result.
+        let mut vm = vm(&[
+            0x0002_0537, // lui  a0, 0x20
+            0x0030_0593, // addi a1, x0, 3
+            0x0090_0893, // addi a7, x0, 9
+            ECALL,
+            0x0015_0513, // addi a0, a0, 1
+            ECALL,
+        ]);
+        vm.write_bytes(DATA, b"abc").unwrap();
+
+        assert_eq!(vm.run(100), RunOutcome::Ecall);
+        assert_eq!(vm.reg(Reg::A7), 9);
+        let (addr, len) = (vm.reg(Reg::A0), vm.reg(Reg::A1));
+        assert_eq!(vm.read_bytes(addr, len), Ok(&b"abc"[..]));
+        vm.write_bytes(addr, b"xyz").unwrap();
+        vm.set_reg(Reg::A0, 41);
+
+        assert_eq!(vm.run(vm.fuel_left()), RunOutcome::Ecall);
+        assert_eq!(vm.reg(Reg::A0), 42);
+        assert_eq!(vm.read_bytes(DATA, 3), Ok(&b"xyz"[..]));
+    }
+
+    #[test]
+    fn buffers_outside_memory_fault() {
+        let mut vm = vm(&[ECALL]);
+        for addr in [0, Memory::STACK_TOP - 3, u32::MAX] {
+            assert_eq!(vm.read_bytes(addr, 4), Err(Trap::MemoryFault));
+            assert_eq!(vm.write_bytes(addr, &[1; 4]), Err(Trap::MemoryFault));
+        }
     }
 
     #[test]
