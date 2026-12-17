@@ -1,4 +1,4 @@
-use crate::{Direction, Map, Pos};
+use crate::{Direction, Map, Pos, turn_state};
 
 /// Health of a tank at the start of a match. A hit costs 1.
 pub const MAX_HEALTH: u8 = 3;
@@ -113,6 +113,11 @@ impl Game {
             Player::One => (first, second),
             Player::Two => (second, first),
         }
+    }
+
+    /// Encodes what `player` knows before the next turn, in the `TurnState` layout.
+    pub fn turn_state(&self, player: Player) -> Vec<u8> {
+        turn_state::encode(self, player)
     }
 
     /// Returns the result once the match is over.

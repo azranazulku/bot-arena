@@ -17,6 +17,9 @@
 mod game;
 mod map;
 mod rng;
+mod turn_state;
+mod vision;
 
 pub use game::{Action, Game, MAX_HEALTH, MAX_TURNS, Outcome, Player, Shot, Tank};
 pub use map::{Direction, MAP_SIZE, Map, Pos};
+pub use turn_state::{TURN_STATE_SIZE, TURN_STATE_VERSION};
