@@ -17,6 +17,7 @@
 mod bot;
 mod game;
 mod map;
+mod replay;
 mod rng;
 mod turn_state;
 mod vision;
@@ -24,4 +25,5 @@ mod vision;
 pub use bot::{Bot, BotTurn, CrashReason};
 pub use game::{Action, Game, MAX_HEALTH, MAX_TURNS, Outcome, Player, Shot, Tank};
 pub use map::{Direction, MAP_SIZE, Map, Pos};
+pub use replay::{Crash, MatchResult, Replay, ReplayError, Turn, VerifyError, play};
 pub use turn_state::{TURN_STATE_SIZE, TURN_STATE_VERSION};
