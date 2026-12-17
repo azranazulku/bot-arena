@@ -5,6 +5,6 @@ mod cpu;
 mod memory;
 mod trap;
 
-pub use cpu::Cpu;
+pub use cpu::{Cpu, StepEvent};
 pub use memory::Memory;
 pub use trap::Trap;

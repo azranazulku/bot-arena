@@ -9,4 +9,6 @@ pub enum Trap {
     MisalignedAccess,
     /// A jump or taken branch targets an address that is not a multiple of 4.
     MisalignedFetch,
+    /// The program executed EBREAK.
+    Breakpoint,
 }

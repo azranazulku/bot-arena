@@ -13,6 +13,15 @@ const OPCODE_JALR: u32 = 0b110_0111;
 /// Conditional branches (BEQ, BNE, BLT, ...).
 const OPCODE_BRANCH: u32 = 0b110_0011;
 
+/// Memory ordering instructions (FENCE).
+const OPCODE_MISC_MEM: u32 = 0b000_1111;
+/// Environment instructions (ECALL, EBREAK, CSR access, ...).
+const OPCODE_SYSTEM: u32 = 0b111_0011;
+
+// ECALL and EBREAK have no operands, so each is a single fixed encoding.
+const INST_ECALL: u32 = 0x0000_0073;
+const INST_EBREAK: u32 = 0x0010_0073;
+
 // funct3 values that select the ALU operation, shared by both opcodes.
 const FUNCT3_ADD_SUB: u32 = 0b000;
 const FUNCT3_SLL: u32 = 0b001;
@@ -22,6 +31,18 @@ const FUNCT3_XOR: u32 = 0b100;
 const FUNCT3_SRL_SRA: u32 = 0b101;
 const FUNCT3_OR: u32 = 0b110;
 const FUNCT3_AND: u32 = 0b111;
+
+// funct3 values that select the multiply/divide operation (M extension).
+const FUNCT3_MUL: u32 = 0b000;
+const FUNCT3_MULH: u32 = 0b001;
+const FUNCT3_MULHSU: u32 = 0b010;
+const FUNCT3_MULHU: u32 = 0b011;
+const FUNCT3_DIV: u32 = 0b100;
+const FUNCT3_DIVU: u32 = 0b101;
+const FUNCT3_REM: u32 = 0b110;
+const FUNCT3_REMU: u32 = 0b111;
+
+const FUNCT3_FENCE: u32 = 0b000;
 
 // funct3 values that select the width of a load or store.
 const FUNCT3_BYTE: u32 = 0b000;
@@ -43,6 +64,18 @@ const FUNCT3_BGEU: u32 = 0b111;
 const FUNCT7_BASE: u32 = 0b000_0000;
 /// funct7 of the alternate operations: SUB instead of ADD, SRA instead of SRL.
 const FUNCT7_ALT: u32 = 0b010_0000;
+/// funct7 of the multiply/divide operations (M extension).
+const FUNCT7_MULDIV: u32 = 0b000_0001;
+
+/// What the caller must do after a successfully executed instruction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StepEvent {
+    /// Nothing; execution can continue with the next step.
+    Continue,
+    /// The program executed ECALL. `pc` already points to the next instruction, so
+    /// execution resumes there once the caller has handled the call.
+    Ecall,
+}
 
 /// CPU state: 32 general-purpose registers and the program counter.
 pub struct Cpu {
@@ -59,7 +92,7 @@ impl Cpu {
     /// Fetches, decodes and executes a single instruction.
     ///
     /// On a trap, the registers, `pc` and memory are left unchanged.
-    pub fn step(&mut self, mem: &mut Memory) -> Result<(), Trap> {
+    pub fn step(&mut self, mem: &mut Memory) -> Result<StepEvent, Trap> {
         // Fetch. Without the C extension, instruction addresses are multiples of 4.
         if !self.pc.is_multiple_of(4) {
             return Err(Trap::MisalignedFetch);
@@ -77,7 +110,9 @@ impl Cpu {
         // Execute: compute the next pc and the value for rd, if the instruction has one.
         let return_addr = self.pc.wrapping_add(4);
         let mut next_pc = return_addr;
+        let mut event = StepEvent::Continue;
         let result = match opcode {
+            OPCODE_OP if funct7 == FUNCT7_MULDIV => Some(muldiv(funct3, rs1, rs2)?),
             OPCODE_OP => Some(alu(funct3, funct7, rs1, rs2)?),
             OPCODE_OP_IMM => {
                 // Only shifts have a funct7 field; elsewhere those bits belong to imm.
@@ -109,6 +144,16 @@ impl Cpu {
                 }
                 None
             }
+            // There is a single core and no caching, so memory is always in order.
+            OPCODE_MISC_MEM if funct3 == FUNCT3_FENCE => None,
+            OPCODE_SYSTEM => match inst {
+                INST_ECALL => {
+                    event = StepEvent::Ecall;
+                    None
+                }
+                INST_EBREAK => return Err(Trap::Breakpoint),
+                _ => return Err(Trap::IllegalInstruction),
+            },
             _ => return Err(Trap::IllegalInstruction),
         };
 
@@ -123,7 +168,7 @@ impl Cpu {
             self.write_reg(rd, value);
         }
         self.pc = next_pc;
-        Ok(())
+        Ok(event)
     }
 
     /// Writes a register. Writes to x0 are discarded, so it always reads as zero.
@@ -226,6 +271,32 @@ fn alu(funct3: u32, funct7: u32, lhs: u32, rhs: u32) -> Result<u32, Trap> {
     Ok(result)
 }
 
+/// Computes a multiply/divide operation (M extension).
+///
+/// Division never traps: the spec defines results for division by zero and for the
+/// signed overflow `i32::MIN / -1`, both of which would panic with Rust's `/` and `%`.
+fn muldiv(funct3: u32, lhs: u32, rhs: u32) -> Result<u32, Trap> {
+    let (lhs_signed, rhs_signed) = (lhs as i32, rhs as i32);
+
+    let result = match funct3 {
+        FUNCT3_MUL => lhs.wrapping_mul(rhs),
+        // The 64-bit product of two 32-bit values cannot overflow.
+        FUNCT3_MULH => ((i64::from(lhs_signed) * i64::from(rhs_signed)) >> 32) as u32,
+        FUNCT3_MULHSU => ((i64::from(lhs_signed) * i64::from(rhs)) >> 32) as u32,
+        FUNCT3_MULHU => ((u64::from(lhs) * u64::from(rhs)) >> 32) as u32,
+        // Division by zero: the quotient is all ones, the remainder is the dividend.
+        FUNCT3_DIV | FUNCT3_DIVU if rhs == 0 => u32::MAX,
+        FUNCT3_REM | FUNCT3_REMU if rhs == 0 => lhs,
+        // Wrapping gives the spec's overflow results: quotient i32::MIN, remainder 0.
+        FUNCT3_DIV => lhs_signed.wrapping_div(rhs_signed) as u32,
+        FUNCT3_REM => lhs_signed.wrapping_rem(rhs_signed) as u32,
+        FUNCT3_DIVU => lhs / rhs,
+        FUNCT3_REMU => lhs % rhs,
+        _ => return Err(Trap::IllegalInstruction),
+    };
+    Ok(result)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -246,7 +317,7 @@ mod tests {
     fn run_one(inst: u32, x1: u32) -> u32 {
         let (mut cpu, mut mem) = setup(&[inst]);
         cpu.regs[1] = x1;
-        assert_eq!(cpu.step(&mut mem), Ok(()), "{inst:#x}");
+        assert_eq!(cpu.step(&mut mem), Ok(StepEvent::Continue), "{inst:#x}");
         assert_eq!(cpu.pc, BASE + 4);
         cpu.regs[2]
     }
@@ -267,8 +338,8 @@ mod tests {
         // Hand-checked encodings, so the test does not rely only on the helper:
         // addi x1, x0, 5 ; addi x2, x1, 7
         let (mut cpu, mut mem) = setup(&[0x0050_0093, 0x0070_8113]);
-        assert_eq!(cpu.step(&mut mem), Ok(()));
-        assert_eq!(cpu.step(&mut mem), Ok(()));
+        assert_eq!(cpu.step(&mut mem), Ok(StepEvent::Continue));
+        assert_eq!(cpu.step(&mut mem), Ok(StepEvent::Continue));
         assert_eq!(cpu.regs[1], 5);
         assert_eq!(cpu.regs[2], 12);
         assert_eq!(cpu.pc, BASE + 8);
@@ -278,8 +349,8 @@ mod tests {
     fn addi_sign_extends_negative_immediate() {
         let (mut cpu, mut mem) = setup(&[addi(1, 0, -1), addi(2, 3, -2048)]);
         cpu.regs[3] = 3000;
-        assert_eq!(cpu.step(&mut mem), Ok(()));
-        assert_eq!(cpu.step(&mut mem), Ok(()));
+        assert_eq!(cpu.step(&mut mem), Ok(StepEvent::Continue));
+        assert_eq!(cpu.step(&mut mem), Ok(StepEvent::Continue));
         assert_eq!(cpu.regs[1], 0xFFFF_FFFF);
         assert_eq!(cpu.regs[2], 952);
     }
@@ -287,7 +358,7 @@ mod tests {
     #[test]
     fn x0_stays_zero() {
         let (mut cpu, mut mem) = setup(&[addi(0, 0, 5)]);
-        assert_eq!(cpu.step(&mut mem), Ok(()));
+        assert_eq!(cpu.step(&mut mem), Ok(StepEvent::Continue));
         assert_eq!(cpu.regs[0], 0);
         assert_eq!(cpu.pc, BASE + 4);
     }
@@ -297,8 +368,8 @@ mod tests {
         let (mut cpu, mut mem) = setup(&[addi(1, 1, 1), addi(2, 2, 1)]);
         cpu.regs[1] = u32::MAX;
         cpu.regs[2] = i32::MAX as u32;
-        assert_eq!(cpu.step(&mut mem), Ok(()));
-        assert_eq!(cpu.step(&mut mem), Ok(()));
+        assert_eq!(cpu.step(&mut mem), Ok(StepEvent::Continue));
+        assert_eq!(cpu.step(&mut mem), Ok(StepEvent::Continue));
         assert_eq!(cpu.regs[1], 0);
         assert_eq!(cpu.regs[2], 0x8000_0000);
     }
@@ -420,7 +491,7 @@ mod tests {
         let (mut cpu, mut mem) = setup(&[inst]);
         cpu.regs[1] = x1;
         cpu.regs[2] = x2;
-        assert_eq!(cpu.step(&mut mem), Ok(()), "{inst:#x}");
+        assert_eq!(cpu.step(&mut mem), Ok(StepEvent::Continue), "{inst:#x}");
         assert_eq!(cpu.pc, BASE + 4);
         cpu.regs[3]
     }
@@ -506,7 +577,7 @@ mod tests {
                 let valid = match funct7 {
                     0x00 => true,
                     0x20 => funct3 == 0 || funct3 == 5, // SUB, SRA
-                    0x01 => continue, // reserved for the M extension (MUL, DIV, ...)
+                    0x01 => true,                       // M extension
                     _ => false,
                 };
                 if valid {
@@ -562,7 +633,7 @@ mod tests {
         let (mut cpu, mut mem) = setup(&[inst]);
         cpu.regs[1] = x1;
         cpu.regs[2] = x2;
-        assert_eq!(cpu.step(&mut mem), Ok(()), "{inst:#x}");
+        assert_eq!(cpu.step(&mut mem), Ok(StepEvent::Continue), "{inst:#x}");
         cpu
     }
 
@@ -735,7 +806,7 @@ mod tests {
         let mut steps = 0;
         while cpu.pc != end {
             assert!(steps < 100, "program did not finish");
-            assert_eq!(cpu.step(&mut mem), Ok(()));
+            assert_eq!(cpu.step(&mut mem), Ok(StepEvent::Continue));
             steps += 1;
         }
 
@@ -772,7 +843,7 @@ mod tests {
         let (mut cpu, mut mem) = setup(&[inst]);
         mem.write_u32(DATA + 8, word).unwrap();
         cpu.regs[1] = DATA;
-        assert_eq!(cpu.step(&mut mem), Ok(()), "{inst:#x}");
+        assert_eq!(cpu.step(&mut mem), Ok(StepEvent::Continue), "{inst:#x}");
         assert_eq!(cpu.pc, BASE + 4);
         cpu.regs[2]
     }
@@ -783,7 +854,7 @@ mod tests {
         mem.write_u32(DATA + 8, 0xFFFF_FFFF).unwrap();
         cpu.regs[1] = DATA;
         cpu.regs[2] = value;
-        assert_eq!(cpu.step(&mut mem), Ok(()), "{inst:#x}");
+        assert_eq!(cpu.step(&mut mem), Ok(StepEvent::Continue), "{inst:#x}");
         assert_eq!(cpu.pc, BASE + 4);
         mem.read_u32(DATA + 8).unwrap()
     }
@@ -832,11 +903,11 @@ mod tests {
             let (mut cpu, mut mem) = setup(&[store_at(SB, offset), load_at(LBU, offset)]);
             cpu.regs[1] = DATA;
             cpu.regs[2] = 0xAB;
-            assert_eq!(cpu.step(&mut mem), Ok(()));
+            assert_eq!(cpu.step(&mut mem), Ok(StepEvent::Continue));
             assert_eq!(mem.read_u8(target), Ok(0xAB), "{offset}");
 
             mem.write_u8(target, 0xCD).unwrap();
-            assert_eq!(cpu.step(&mut mem), Ok(()));
+            assert_eq!(cpu.step(&mut mem), Ok(StepEvent::Continue));
             assert_eq!(cpu.regs[2], 0xCD, "{offset}");
         }
     }
@@ -851,9 +922,9 @@ mod tests {
         ]);
         cpu.regs[1] = last;
         cpu.regs[2] = 0xAB;
-        assert_eq!(cpu.step(&mut mem), Ok(()));
+        assert_eq!(cpu.step(&mut mem), Ok(StepEvent::Continue));
         cpu.regs[2] = 0;
-        assert_eq!(cpu.step(&mut mem), Ok(()));
+        assert_eq!(cpu.step(&mut mem), Ok(StepEvent::Continue));
         assert_eq!(cpu.regs[2], 0xAB);
         assert_eq!(cpu.step(&mut mem), Err(Trap::MemoryFault));
 
@@ -905,7 +976,7 @@ mod tests {
         let (mut cpu, mut mem) = setup(&[lw_x0]);
         mem.write_u32(DATA + 8, 7).unwrap();
         cpu.regs[1] = DATA;
-        assert_eq!(cpu.step(&mut mem), Ok(()));
+        assert_eq!(cpu.step(&mut mem), Ok(StepEvent::Continue));
         assert_eq!(cpu.regs[0], 0);
         assert_traps(lw_x0, 0, Trap::MemoryFault);
     }
@@ -952,11 +1023,161 @@ mod tests {
         let mut steps = 0;
         while cpu.pc != end {
             assert!(steps < 100, "program did not finish");
-            assert_eq!(cpu.step(&mut mem), Ok(()));
+            assert_eq!(cpu.step(&mut mem), Ok(StepEvent::Continue));
             steps += 1;
         }
 
         assert_eq!(mem.read_u32(result_addr), Ok(100));
+    }
+
+    // Hand-checked encodings of `op x3, x1, x2` from the M extension.
+    const MUL: u32 = 0x0220_81B3;
+    const MULH: u32 = 0x0220_91B3;
+    const MULHSU: u32 = 0x0220_A1B3;
+    const MULHU: u32 = 0x0220_B1B3;
+    const DIV: u32 = 0x0220_C1B3;
+    const DIVU: u32 = 0x0220_D1B3;
+    const REM: u32 = 0x0220_E1B3;
+    const REMU: u32 = 0x0220_F1B3;
+
+    const MIN: u32 = i32::MIN as u32;
+
+    /// Reinterprets a signed value as register contents.
+    fn neg(value: i32) -> u32 {
+        value as u32
+    }
+
+    #[test]
+    fn mul_returns_low_word() {
+        assert_eq!(run_op(MUL, 6, 7), 42);
+        assert_eq!(run_op(MUL, neg(-6), 7), neg(-42));
+        assert_eq!(run_op(MUL, 0x0001_0001, 0x0001_0000), 0x0001_0000);
+    }
+
+    #[test]
+    fn mulh_returns_high_word_of_signed_product() {
+        assert_eq!(run_op(MULH, MIN, MIN), 0x4000_0000);
+        assert_eq!(run_op(MULH, neg(-1), neg(-1)), 0);
+        assert_eq!(run_op(MULH, neg(-1), 1), 0xFFFF_FFFF);
+    }
+
+    #[test]
+    fn mulhu_returns_high_word_of_unsigned_product() {
+        assert_eq!(run_op(MULHU, u32::MAX, u32::MAX), 0xFFFF_FFFE);
+        assert_eq!(run_op(MULHU, MIN, 2), 1);
+    }
+
+    #[test]
+    fn mulhsu_treats_rs1_as_signed_and_rs2_as_unsigned() {
+        assert_eq!(run_op(MULHSU, neg(-1), u32::MAX), 0xFFFF_FFFF);
+        // Swapping the operands changes the result: -1 * 1 versus 1 * 0xFFFFFFFF.
+        assert_eq!(run_op(MULHSU, neg(-1), 1), 0xFFFF_FFFF);
+        assert_eq!(run_op(MULHSU, 1, u32::MAX), 0);
+    }
+
+    #[test]
+    fn div_rounds_toward_zero() {
+        assert_eq!(run_op(DIV, 7, 2), 3);
+        assert_eq!(run_op(DIV, neg(-7), 2), neg(-3));
+        assert_eq!(run_op(DIV, 7, neg(-2)), neg(-3));
+    }
+
+    #[test]
+    fn rem_takes_sign_of_dividend() {
+        assert_eq!(run_op(REM, 7, 2), 1);
+        assert_eq!(run_op(REM, neg(-7), 2), neg(-1));
+        assert_eq!(run_op(REM, 7, neg(-2)), 1);
+    }
+
+    #[test]
+    fn divu_and_remu_are_unsigned() {
+        assert_eq!(run_op(DIVU, neg(-1), 2), 0x7FFF_FFFF);
+        assert_eq!(run_op(REMU, neg(-1), 10), 5); // 4294967295 % 10
+        // Not an overflow when unsigned.
+        assert_eq!(run_op(DIVU, MIN, neg(-1)), 0);
+        assert_eq!(run_op(REMU, MIN, neg(-1)), MIN);
+    }
+
+    #[test]
+    fn div_by_zero_returns_all_ones() {
+        for dividend in [0, 7, neg(-7), MIN] {
+            assert_eq!(run_op(DIV, dividend, 0), u32::MAX);
+        }
+    }
+
+    #[test]
+    fn divu_by_zero_returns_all_ones() {
+        for dividend in [0, 7, u32::MAX] {
+            assert_eq!(run_op(DIVU, dividend, 0), u32::MAX);
+        }
+    }
+
+    #[test]
+    fn rem_by_zero_returns_dividend() {
+        for dividend in [0, 7, neg(-7), MIN] {
+            assert_eq!(run_op(REM, dividend, 0), dividend);
+        }
+    }
+
+    #[test]
+    fn remu_by_zero_returns_dividend() {
+        for dividend in [0, 7, u32::MAX] {
+            assert_eq!(run_op(REMU, dividend, 0), dividend);
+        }
+    }
+
+    #[test]
+    fn div_overflow_returns_min() {
+        assert_eq!(run_op(DIV, MIN, neg(-1)), MIN);
+    }
+
+    #[test]
+    fn rem_overflow_returns_zero() {
+        assert_eq!(run_op(REM, MIN, neg(-1)), 0);
+    }
+
+    const ECALL: u32 = 0x0000_0073;
+    const EBREAK: u32 = 0x0010_0073;
+
+    #[test]
+    fn ecall_is_reported_and_execution_resumes_after_it() {
+        let (mut cpu, mut mem) = setup(&[ECALL, addi(1, 0, 5)]);
+        assert_eq!(cpu.step(&mut mem), Ok(StepEvent::Ecall));
+        assert_eq!(cpu.pc, BASE + 4);
+        assert_eq!(cpu.regs, [0; 32]);
+
+        assert_eq!(cpu.step(&mut mem), Ok(StepEvent::Continue));
+        assert_eq!(cpu.pc, BASE + 8);
+        assert_eq!(cpu.regs[1], 5);
+    }
+
+    #[test]
+    fn ebreak_traps() {
+        assert_traps(EBREAK, 0, Trap::Breakpoint);
+    }
+
+    #[test]
+    fn fence_does_nothing() {
+        // fence iorw, iorw ; fence.tso ; fence with the (ignored) rd and rs1 fields set
+        for inst in [0x0FF0_000F, 0x8330_000F, 0x0FF0_808F] {
+            let cpu = run_with(inst, 7, 0);
+            assert_eq!(cpu.pc, BASE + 4);
+            assert_eq!(cpu.regs[1], 7);
+        }
+    }
+
+    #[test]
+    fn other_system_and_fence_instructions_are_illegal() {
+        for inst in [
+            0xC000_2573, // rdcycle a0: a clock would break determinism
+            0x3000_1073, // csrrw x0, mstatus, x0
+            0x3020_0073, // mret
+            0x1050_0073, // wfi
+            0x0000_00F3, // ecall with rd = x1
+            0x0000_100F, // fence.i (Zifencei is not supported)
+        ] {
+            assert_traps(inst, 0, Trap::IllegalInstruction);
+        }
     }
 
     #[test]
