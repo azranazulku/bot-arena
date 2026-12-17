@@ -5,4 +5,6 @@ pub enum Trap {
     IllegalInstruction,
     /// A memory access fell outside the accessible range.
     MemoryFault,
+    /// A jump or taken branch targets an address that is not a multiple of 4.
+    MisalignedFetch,
 }

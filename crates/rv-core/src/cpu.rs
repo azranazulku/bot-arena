@@ -4,6 +4,12 @@ use crate::{Memory, Trap};
 const OPCODE_OP_IMM: u32 = 0b001_0011;
 /// Register-register instructions (ADD, SUB, SLT, ...).
 const OPCODE_OP: u32 = 0b011_0011;
+const OPCODE_LUI: u32 = 0b011_0111;
+const OPCODE_AUIPC: u32 = 0b001_0111;
+const OPCODE_JAL: u32 = 0b110_1111;
+const OPCODE_JALR: u32 = 0b110_0111;
+/// Conditional branches (BEQ, BNE, BLT, ...).
+const OPCODE_BRANCH: u32 = 0b110_0011;
 
 // funct3 values that select the ALU operation, shared by both opcodes.
 const FUNCT3_ADD_SUB: u32 = 0b000;
@@ -14,6 +20,15 @@ const FUNCT3_XOR: u32 = 0b100;
 const FUNCT3_SRL_SRA: u32 = 0b101;
 const FUNCT3_OR: u32 = 0b110;
 const FUNCT3_AND: u32 = 0b111;
+
+// funct3 values of the jump and branch instructions.
+const FUNCT3_JALR: u32 = 0b000;
+const FUNCT3_BEQ: u32 = 0b000;
+const FUNCT3_BNE: u32 = 0b001;
+const FUNCT3_BLT: u32 = 0b100;
+const FUNCT3_BGE: u32 = 0b101;
+const FUNCT3_BLTU: u32 = 0b110;
+const FUNCT3_BGEU: u32 = 0b111;
 
 /// funct7 of the default operations.
 const FUNCT7_BASE: u32 = 0b000_0000;
@@ -43,29 +58,53 @@ impl Cpu {
         let opcode = inst & 0x7F;
         let rd = ((inst >> 7) & 0x1F) as usize;
         let funct3 = (inst >> 12) & 0x7;
-        let rs1 = ((inst >> 15) & 0x1F) as usize;
-        let rs2 = ((inst >> 20) & 0x1F) as usize;
         let funct7 = inst >> 25;
-        // The shift on a signed value copies the sign bit into the upper bits.
-        let imm = ((inst as i32) >> 20) as u32;
+        let rs1 = self.regs[((inst >> 15) & 0x1F) as usize];
+        let rs2 = self.regs[((inst >> 20) & 0x1F) as usize];
 
-        // Execute
+        // Execute: compute the next pc and the value for rd, if the instruction has one.
+        let return_addr = self.pc.wrapping_add(4);
+        let mut next_pc = return_addr;
         let result = match opcode {
-            OPCODE_OP => alu(funct3, funct7, self.regs[rs1], self.regs[rs2])?,
+            OPCODE_OP => Some(alu(funct3, funct7, rs1, rs2)?),
             OPCODE_OP_IMM => {
                 // Only shifts have a funct7 field; elsewhere those bits belong to imm.
                 let funct7 = match funct3 {
                     FUNCT3_SLL | FUNCT3_SRL_SRA => funct7,
                     _ => FUNCT7_BASE,
                 };
-                alu(funct3, funct7, self.regs[rs1], imm)?
+                Some(alu(funct3, funct7, rs1, imm_i(inst))?)
+            }
+            OPCODE_LUI => Some(imm_u(inst)),
+            OPCODE_AUIPC => Some(self.pc.wrapping_add(imm_u(inst))),
+            OPCODE_JAL => {
+                next_pc = self.pc.wrapping_add(imm_j(inst));
+                Some(return_addr)
+            }
+            OPCODE_JALR if funct3 == FUNCT3_JALR => {
+                // The spec requires clearing the lowest bit of the target.
+                next_pc = rs1.wrapping_add(imm_i(inst)) & !1;
+                Some(return_addr)
+            }
+            OPCODE_BRANCH => {
+                if branch_taken(funct3, rs1, rs2)? {
+                    next_pc = self.pc.wrapping_add(imm_b(inst));
+                }
+                None
             }
             _ => return Err(Trap::IllegalInstruction),
         };
 
-        self.write_reg(rd, result);
+        // Without the C extension, every instruction address is a multiple of 4.
+        if !next_pc.is_multiple_of(4) {
+            return Err(Trap::MisalignedFetch);
+        }
 
-        self.pc = self.pc.wrapping_add(4);
+        // Nothing can trap from here on, so state changes are all-or-nothing.
+        if let Some(value) = result {
+            self.write_reg(rd, value);
+        }
+        self.pc = next_pc;
         Ok(())
     }
 
@@ -75,6 +114,45 @@ impl Cpu {
             self.regs[rd] = value;
         }
     }
+}
+
+// Immediate decoders. The sign bit is always bit 31 of the instruction; shifting a
+// signed value right copies it into the upper bits.
+
+/// I-type: imm[11:0] in bits 31:20.
+fn imm_i(inst: u32) -> u32 {
+    ((inst as i32) >> 20) as u32
+}
+
+/// U-type: imm[31:12] in bits 31:12; the low 12 bits are zero.
+fn imm_u(inst: u32) -> u32 {
+    inst & 0xFFFF_F000
+}
+
+/// B-type: imm[12|10:5] in bits 31:25, imm[4:1|11] in bits 11:7.
+fn imm_b(inst: u32) -> u32 {
+    let sign = ((inst as i32) >> 31) as u32;
+    (sign << 12) | ((inst >> 7) & 0x1) << 11 | ((inst >> 25) & 0x3F) << 5 | ((inst >> 8) & 0xF) << 1
+}
+
+/// J-type: imm[20|10:1|11|19:12] in bits 31:12.
+fn imm_j(inst: u32) -> u32 {
+    let sign = ((inst as i32) >> 31) as u32;
+    (sign << 20) | (inst & 0x000F_F000) | ((inst >> 20) & 0x1) << 11 | ((inst >> 21) & 0x3FF) << 1
+}
+
+/// Evaluates a branch condition. Undefined `funct3` values are illegal instructions.
+fn branch_taken(funct3: u32, lhs: u32, rhs: u32) -> Result<bool, Trap> {
+    let taken = match funct3 {
+        FUNCT3_BEQ => lhs == rhs,
+        FUNCT3_BNE => lhs != rhs,
+        FUNCT3_BLT => (lhs as i32) < (rhs as i32),
+        FUNCT3_BGE => (lhs as i32) >= (rhs as i32),
+        FUNCT3_BLTU => lhs < rhs,
+        FUNCT3_BGEU => lhs >= rhs,
+        _ => return Err(Trap::IllegalInstruction),
+    };
+    Ok(taken)
 }
 
 /// Computes an ALU operation; `rhs` is either rs2 or the sign-extended immediate.
@@ -397,6 +475,225 @@ mod tests {
                 assert_eq!(cpu.regs, [0; 32]);
             }
         }
+    }
+
+    // funct3 values of the branch instructions.
+    const BEQ: u32 = 0;
+    const BNE: u32 = 1;
+    const BLT: u32 = 4;
+    const BGE: u32 = 5;
+    const BLTU: u32 = 6;
+    const BGEU: u32 = 7;
+
+    /// Encodes `jal rd, offset`.
+    fn jal(rd: u32, offset: i32) -> u32 {
+        let o = offset as u32;
+        let imm = ((o >> 20) & 1) << 31
+            | ((o >> 1) & 0x3FF) << 21
+            | ((o >> 11) & 1) << 20
+            | ((o >> 12) & 0xFF) << 12;
+        imm | (rd << 7) | 0x6F
+    }
+
+    /// Encodes `jalr rd, offset(rs1)`.
+    fn jalr(rd: u32, rs1: u32, offset: i32) -> u32 {
+        ((offset as u32) << 20) | (rs1 << 15) | (rd << 7) | 0x67
+    }
+
+    /// Encodes a branch comparing `rs1` with `rs2`.
+    fn branch(funct3: u32, rs1: u32, rs2: u32, offset: i32) -> u32 {
+        let o = offset as u32;
+        let imm = ((o >> 12) & 1) << 31
+            | ((o >> 5) & 0x3F) << 25
+            | ((o >> 1) & 0xF) << 8
+            | ((o >> 11) & 1) << 7;
+        imm | (rs2 << 20) | (rs1 << 15) | (funct3 << 12) | 0x63
+    }
+
+    /// Runs `inst` with the given x1 and x2, expecting no trap.
+    fn run_with(inst: u32, x1: u32, x2: u32) -> Cpu {
+        let (mut cpu, mem) = setup(&[inst]);
+        cpu.regs[1] = x1;
+        cpu.regs[2] = x2;
+        assert_eq!(cpu.step(&mem), Ok(()), "{inst:#x}");
+        cpu
+    }
+
+    /// Reports whether a branch is taken for the given operands.
+    fn taken(funct3: u32, x1: u32, x2: u32) -> bool {
+        match run_with(branch(funct3, 1, 2, 16), x1, x2).pc - BASE {
+            16 => true,
+            4 => false,
+            other => panic!("unexpected pc offset {other}"),
+        }
+    }
+
+    #[test]
+    fn jump_helpers_match_known_encodings() {
+        // Hand-checked encodings, so the tests do not rely only on the helpers.
+        assert_eq!(jal(1, 8), 0x0080_00EF);
+        assert_eq!(jal(0, -4), 0xFFDF_F06F);
+        assert_eq!(jalr(0, 1, 0), 0x0000_8067);
+        assert_eq!(branch(BEQ, 1, 2, 8), 0x0020_8463);
+        assert_eq!(branch(BNE, 1, 0, -4), 0xFE00_9EE3);
+    }
+
+    #[test]
+    fn lui_loads_upper_immediate() {
+        // lui x1, 0x12345 ; lui x1, 0xFFFFF
+        assert_eq!(run_with(0x1234_50B7, 0xFFFF_FFFF, 0).regs[1], 0x1234_5000);
+        let cpu = run_with(0xFFFF_F0B7, 0, 0);
+        assert_eq!(cpu.regs[1], 0xFFFF_F000);
+        assert_eq!(cpu.pc, BASE + 4);
+    }
+
+    #[test]
+    fn auipc_adds_upper_immediate_to_pc() {
+        // auipc x1, 0x12345 ; auipc x1, 0xFFFFF (adds -4096)
+        assert_eq!(run_with(0x1234_5097, 0, 0).regs[1], BASE + 0x1234_5000);
+        let cpu = run_with(0xFFFF_F097, 0, 0);
+        assert_eq!(cpu.regs[1], BASE - 0x1000);
+        assert_eq!(cpu.pc, BASE + 4);
+    }
+
+    #[test]
+    fn jal_jumps_and_links() {
+        // Each power of two exercises a single immediate bit.
+        for offset in (2..20).map(|bit| 1 << bit).chain([-4, -2048, -(1 << 20)]) {
+            let cpu = run_with(jal(1, offset), 0, 0);
+            assert_eq!(cpu.pc, BASE.wrapping_add_signed(offset), "{offset}");
+            assert_eq!(cpu.regs[1], BASE + 4);
+        }
+    }
+
+    #[test]
+    fn jumps_with_rd_x0_do_not_link() {
+        assert_eq!(run_with(jal(0, 8), 0, 0).regs, [0; 32]);
+        assert_eq!(run_with(jalr(0, 0, 8), 0, 0).regs, [0; 32]);
+    }
+
+    #[test]
+    fn jalr_jumps_to_register_plus_offset_and_links() {
+        for offset in [0, 4, 2044, -4, -2048] {
+            let cpu = run_with(jalr(3, 1, offset), 0x2_0000, 0);
+            assert_eq!(cpu.pc, 0x2_0000u32.wrapping_add_signed(offset), "{offset}");
+            assert_eq!(cpu.regs[3], BASE + 4);
+        }
+    }
+
+    #[test]
+    fn jalr_reads_rs1_before_writing_rd() {
+        let cpu = run_with(jalr(1, 1, 8), 0x2_0000, 0);
+        assert_eq!(cpu.pc, 0x2_0008);
+        assert_eq!(cpu.regs[1], BASE + 4);
+    }
+
+    #[test]
+    fn jalr_clears_lowest_target_bit() {
+        assert_eq!(run_with(jalr(3, 1, 0), 0x2_0001, 0).pc, 0x2_0000);
+        assert_eq!(run_with(jalr(3, 1, 1), 0x2_0000, 0).pc, 0x2_0000);
+        // The bit is cleared in the sum, not in rs1: 0x20003 + 1 = 0x20004.
+        assert_eq!(run_with(jalr(3, 1, 1), 0x2_0003, 0).pc, 0x2_0004);
+    }
+
+    #[test]
+    fn jalr_with_nonzero_funct3_traps() {
+        let (mut cpu, mem) = setup(&[jalr(1, 0, 8) | (1 << 12)]);
+        assert_eq!(cpu.step(&mem), Err(Trap::IllegalInstruction));
+    }
+
+    #[test]
+    fn branch_offsets_are_decoded_and_sign_extended() {
+        // Each power of two exercises a single immediate bit.
+        for offset in (2..12).map(|bit| 1 << bit).chain([-4, -2048, -4096]) {
+            let cpu = run_with(branch(BEQ, 1, 2, offset), 0, 0);
+            assert_eq!(cpu.pc, BASE.wrapping_add_signed(offset), "{offset}");
+            assert_eq!(cpu.regs, [0; 32], "branches must not write registers");
+        }
+    }
+
+    #[test]
+    fn beq_and_bne_test_equality() {
+        assert!(taken(BEQ, 5, 5));
+        assert!(!taken(BEQ, 5, 6));
+        assert!(taken(BNE, 5, 6));
+        assert!(!taken(BNE, 5, 5));
+    }
+
+    #[test]
+    fn ordered_branches_compare_rs1_with_rs2() {
+        for less_than in [BLT, BLTU] {
+            assert!(taken(less_than, 4, 5));
+            assert!(!taken(less_than, 5, 5));
+            assert!(!taken(less_than, 5, 4));
+        }
+        for greater_or_equal in [BGE, BGEU] {
+            assert!(!taken(greater_or_equal, 4, 5));
+            assert!(taken(greater_or_equal, 5, 5));
+            assert!(taken(greater_or_equal, 5, 4));
+        }
+    }
+
+    #[test]
+    fn signed_and_unsigned_branches_differ_on_negative_numbers() {
+        let minus_one = -1i32 as u32;
+        assert!(taken(BLT, minus_one, 1));
+        assert!(!taken(BLTU, minus_one, 1));
+        assert!(!taken(BGE, minus_one, 1));
+        assert!(taken(BGEU, minus_one, 1));
+    }
+
+    #[test]
+    fn undefined_branch_funct3_traps() {
+        for funct3 in [2, 3] {
+            let (mut cpu, mem) = setup(&[branch(funct3, 1, 2, 8)]);
+            assert_eq!(cpu.step(&mem), Err(Trap::IllegalInstruction));
+        }
+    }
+
+    #[test]
+    fn misaligned_target_traps_without_side_effects() {
+        for inst in [
+            jal(1, 2),
+            jal(1, -2),
+            jalr(1, 0, 2),
+            jalr(1, 0, 3), // still misaligned after the lowest bit is cleared
+            branch(BEQ, 1, 2, 2),
+        ] {
+            let (mut cpu, mem) = setup(&[inst]);
+            assert_eq!(cpu.step(&mem), Err(Trap::MisalignedFetch), "{inst:#x}");
+            assert_eq!(cpu.pc, BASE);
+            assert_eq!(cpu.regs, [0; 32], "the link register must not be written");
+        }
+    }
+
+    #[test]
+    fn untaken_branch_ignores_misaligned_target() {
+        assert_eq!(run_with(branch(BNE, 1, 2, 2), 5, 5).pc, BASE + 4);
+    }
+
+    #[test]
+    fn loop_sums_one_to_ten() {
+        let add_x1_x1_x2 = 0x0020_80B3;
+        let (mut cpu, mem) = setup(&[
+            addi(1, 0, 0),         //       sum = 0
+            addi(2, 0, 1),         //       i = 1
+            addi(3, 0, 10),        //       last = 10
+            add_x1_x1_x2,          // loop: sum += i
+            addi(2, 2, 1),         //       i += 1
+            branch(BGE, 3, 2, -8), //       if last >= i, goto loop
+        ]);
+        let end = BASE + 6 * 4;
+
+        let mut steps = 0;
+        while cpu.pc != end {
+            assert!(steps < 100, "program did not finish");
+            assert_eq!(cpu.step(&mem), Ok(()));
+            steps += 1;
+        }
+
+        assert_eq!(cpu.regs[1], 55);
+        assert_eq!(steps, 3 + 10 * 3);
     }
 
     #[test]
