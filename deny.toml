@@ -1,0 +1,25 @@
+# Dependency policy, checked in CI with cargo-deny.
+
+[advisories]
+# Vulnerabilities and unmaintained crates are errors by default.
+yanked = "deny"
+
+[licenses]
+allow = [
+    "Apache-2.0",
+    "MIT",
+    "NCSA", # libfuzzer-sys (fuzzing only)
+    "Unicode-3.0",
+]
+unused-allowed-license = "allow"
+# The crates in this repository are not published.
+private = { ignore = true }
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
