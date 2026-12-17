@@ -14,7 +14,9 @@
 //! A match depends only on its seed and the two bots. Nothing here reads a clock, the
 //! environment or any other source of randomness.
 
+mod game;
 mod map;
 mod rng;
 
+pub use game::{Action, Game, MAX_HEALTH, MAX_TURNS, Outcome, Player, Shot, Tank};
 pub use map::{Direction, MAP_SIZE, Map, Pos};
