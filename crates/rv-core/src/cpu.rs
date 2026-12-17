@@ -1,21 +1,24 @@
 use crate::{Memory, Trap};
 
-/// Opcode shared by the register-immediate instructions (ADDI, SLTI, XORI, ...).
+/// Register-immediate instructions (ADDI, SLTI, XORI, ...).
 const OPCODE_OP_IMM: u32 = 0b001_0011;
+/// Register-register instructions (ADD, SUB, SLT, ...).
+const OPCODE_OP: u32 = 0b011_0011;
 
-// funct3 values that select the operation within `OPCODE_OP_IMM`.
-const FUNCT3_ADDI: u32 = 0b000;
-const FUNCT3_SLLI: u32 = 0b001;
-const FUNCT3_SLTI: u32 = 0b010;
-const FUNCT3_SLTIU: u32 = 0b011;
-const FUNCT3_XORI: u32 = 0b100;
-const FUNCT3_SRLI_SRAI: u32 = 0b101;
-const FUNCT3_ORI: u32 = 0b110;
-const FUNCT3_ANDI: u32 = 0b111;
+// funct3 values that select the ALU operation, shared by both opcodes.
+const FUNCT3_ADD_SUB: u32 = 0b000;
+const FUNCT3_SLL: u32 = 0b001;
+const FUNCT3_SLT: u32 = 0b010;
+const FUNCT3_SLTU: u32 = 0b011;
+const FUNCT3_XOR: u32 = 0b100;
+const FUNCT3_SRL_SRA: u32 = 0b101;
+const FUNCT3_OR: u32 = 0b110;
+const FUNCT3_AND: u32 = 0b111;
 
-// imm[11:5] values allowed in shift instructions.
-const SHIFT_LOGICAL: u32 = 0b000_0000;
-const SHIFT_ARITHMETIC: u32 = 0b010_0000;
+/// funct7 of the default operations.
+const FUNCT7_BASE: u32 = 0b000_0000;
+/// funct7 of the alternate operations: SUB instead of ADD, SRA instead of SRL.
+const FUNCT7_ALT: u32 = 0b010_0000;
 
 /// CPU state: 32 general-purpose registers and the program counter.
 pub struct Cpu {
@@ -36,17 +39,27 @@ impl Cpu {
         // Fetch
         let inst = mem.read_u32(self.pc)?;
 
-        // Decode (I-type fields)
+        // Decode
         let opcode = inst & 0x7F;
         let rd = ((inst >> 7) & 0x1F) as usize;
         let funct3 = (inst >> 12) & 0x7;
         let rs1 = ((inst >> 15) & 0x1F) as usize;
+        let rs2 = ((inst >> 20) & 0x1F) as usize;
+        let funct7 = inst >> 25;
         // The shift on a signed value copies the sign bit into the upper bits.
         let imm = ((inst as i32) >> 20) as u32;
 
         // Execute
         let result = match opcode {
-            OPCODE_OP_IMM => op_imm(funct3, self.regs[rs1], imm)?,
+            OPCODE_OP => alu(funct3, funct7, self.regs[rs1], self.regs[rs2])?,
+            OPCODE_OP_IMM => {
+                // Only shifts have a funct7 field; elsewhere those bits belong to imm.
+                let funct7 = match funct3 {
+                    FUNCT3_SLL | FUNCT3_SRL_SRA => funct7,
+                    _ => FUNCT7_BASE,
+                };
+                alu(funct3, funct7, self.regs[rs1], imm)?
+            }
             _ => return Err(Trap::IllegalInstruction),
         };
 
@@ -64,25 +77,25 @@ impl Cpu {
     }
 }
 
-/// Computes the result of a register-immediate instruction.
+/// Computes an ALU operation; `rhs` is either rs2 or the sign-extended immediate.
 ///
-/// `imm` is the sign-extended 12-bit immediate. Shifts use its low 5 bits as the
-/// shift amount, and bits 11:5 must hold a defined value.
-fn op_imm(funct3: u32, lhs: u32, imm: u32) -> Result<u32, Trap> {
-    let shamt = imm & 0x1F;
-    let shift_kind = (imm >> 5) & 0x7F;
+/// Undefined `funct3`/`funct7` combinations are illegal instructions.
+fn alu(funct3: u32, funct7: u32, lhs: u32, rhs: u32) -> Result<u32, Trap> {
+    // Shifts use only the low 5 bits of the right operand.
+    let shamt = rhs & 0x1F;
 
-    let result = match (funct3, shift_kind) {
-        (FUNCT3_ADDI, _) => lhs.wrapping_add(imm),
-        (FUNCT3_SLTI, _) => u32::from((lhs as i32) < (imm as i32)),
-        (FUNCT3_SLTIU, _) => u32::from(lhs < imm),
-        (FUNCT3_XORI, _) => lhs ^ imm,
-        (FUNCT3_ORI, _) => lhs | imm,
-        (FUNCT3_ANDI, _) => lhs & imm,
-        (FUNCT3_SLLI, SHIFT_LOGICAL) => lhs << shamt,
-        (FUNCT3_SRLI_SRAI, SHIFT_LOGICAL) => lhs >> shamt,
+    let result = match (funct3, funct7) {
+        (FUNCT3_ADD_SUB, FUNCT7_BASE) => lhs.wrapping_add(rhs),
+        (FUNCT3_ADD_SUB, FUNCT7_ALT) => lhs.wrapping_sub(rhs),
+        (FUNCT3_SLL, FUNCT7_BASE) => lhs << shamt,
+        (FUNCT3_SLT, FUNCT7_BASE) => u32::from((lhs as i32) < (rhs as i32)),
+        (FUNCT3_SLTU, FUNCT7_BASE) => u32::from(lhs < rhs),
+        (FUNCT3_XOR, FUNCT7_BASE) => lhs ^ rhs,
+        (FUNCT3_SRL_SRA, FUNCT7_BASE) => lhs >> shamt,
         // Shifting a signed value right copies the sign bit into the vacated bits.
-        (FUNCT3_SRLI_SRAI, SHIFT_ARITHMETIC) => ((lhs as i32) >> shamt) as u32,
+        (FUNCT3_SRL_SRA, FUNCT7_ALT) => ((lhs as i32) >> shamt) as u32,
+        (FUNCT3_OR, FUNCT7_BASE) => lhs | rhs,
+        (FUNCT3_AND, FUNCT7_BASE) => lhs & rhs,
         _ => return Err(Trap::IllegalInstruction),
     };
     Ok(result)
@@ -265,6 +278,120 @@ mod tests {
                     cpu.step(&mem),
                     Err(Trap::IllegalInstruction),
                     "funct3={funct3} imm[11:5]={upper:#x}"
+                );
+                assert_eq!(cpu.pc, BASE);
+                assert_eq!(cpu.regs, [0; 32]);
+            }
+        }
+    }
+
+    /// Encodes the register-register instruction `op x3, x1, x2`.
+    fn encode_op(funct7: u32, funct3: u32) -> u32 {
+        (funct7 << 25) | (2 << 20) | (1 << 15) | (funct3 << 12) | (3 << 7) | 0x33
+    }
+
+    /// Runs `op x3, x1, x2` with the given operands; returns x3.
+    fn run_op(inst: u32, x1: u32, x2: u32) -> u32 {
+        let (mut cpu, mem) = setup(&[inst]);
+        cpu.regs[1] = x1;
+        cpu.regs[2] = x2;
+        assert_eq!(cpu.step(&mem), Ok(()), "{inst:#x}");
+        assert_eq!(cpu.pc, BASE + 4);
+        cpu.regs[3]
+    }
+
+    // Hand-checked encodings of `op x3, x1, x2`.
+    const ADD: u32 = 0x0020_81B3;
+    const SUB: u32 = 0x4020_81B3;
+    const SLL: u32 = 0x0020_91B3;
+    const SLT: u32 = 0x0020_A1B3;
+    const SLTU: u32 = 0x0020_B1B3;
+    const XOR: u32 = 0x0020_C1B3;
+    const SRL: u32 = 0x0020_D1B3;
+    const SRA: u32 = 0x4020_D1B3;
+    const OR: u32 = 0x0020_E1B3;
+    const AND: u32 = 0x0020_F1B3;
+
+    #[test]
+    fn add_adds_and_wraps() {
+        assert_eq!(run_op(ADD, 5, 7), 12);
+        assert_eq!(run_op(ADD, u32::MAX, 2), 1);
+    }
+
+    #[test]
+    fn sub_subtracts_rs2_from_rs1() {
+        assert_eq!(run_op(SUB, 7, 5), 2);
+    }
+
+    #[test]
+    fn sub_wraps_on_overflow() {
+        assert_eq!(run_op(SUB, 0, 1), u32::MAX);
+        assert_eq!(run_op(SUB, 0x8000_0000, 1), 0x7FFF_FFFF);
+    }
+
+    #[test]
+    fn xor_or_and_combine_bits() {
+        assert_eq!(run_op(XOR, 0b1100, 0b1010), 0b0110);
+        assert_eq!(run_op(OR, 0b1100, 0b1010), 0b1110);
+        assert_eq!(run_op(AND, 0b1100, 0b1010), 0b1000);
+    }
+
+    #[test]
+    fn sll_srl_sra_shift_by_rs2() {
+        assert_eq!(run_op(SLL, 0xF000_0001, 4), 0x10);
+        assert_eq!(run_op(SRL, 0x8000_0000, 4), 0x0800_0000);
+        assert_eq!(run_op(SRA, 0x8000_0000, 4), 0xF800_0000);
+    }
+
+    #[test]
+    fn register_shifts_use_only_low_five_bits_of_rs2() {
+        for inst in [SLL, SRL, SRA] {
+            let x1 = 0x8000_0001;
+            assert_eq!(run_op(inst, x1, 32), x1, "{inst:#x}");
+            assert_eq!(
+                run_op(inst, x1, 0xFFFF_FFE4),
+                run_op(inst, x1, 4),
+                "{inst:#x}"
+            );
+        }
+    }
+
+    #[test]
+    fn slt_and_sltu_compare_rs1_with_rs2() {
+        for inst in [SLT, SLTU] {
+            assert_eq!(run_op(inst, 4, 5), 1, "{inst:#x}");
+            assert_eq!(run_op(inst, 5, 5), 0, "{inst:#x}");
+            assert_eq!(run_op(inst, 5, 4), 0, "{inst:#x}");
+        }
+    }
+
+    #[test]
+    fn slt_and_sltu_differ_on_negative_numbers() {
+        let minus_one = -1i32 as u32;
+        assert_eq!(run_op(SLT, minus_one, 1), 1);
+        assert_eq!(run_op(SLTU, minus_one, 1), 0);
+        assert_eq!(run_op(SLT, 1, minus_one), 0);
+        assert_eq!(run_op(SLTU, 1, minus_one), 1);
+    }
+
+    #[test]
+    fn register_ops_with_invalid_funct7_trap() {
+        for funct7 in 0..128 {
+            for funct3 in 0..8 {
+                let valid = match funct7 {
+                    0x00 => true,
+                    0x20 => funct3 == 0 || funct3 == 5, // SUB, SRA
+                    0x01 => continue, // reserved for the M extension (MUL, DIV, ...)
+                    _ => false,
+                };
+                if valid {
+                    continue;
+                }
+                let (mut cpu, mem) = setup(&[encode_op(funct7, funct3)]);
+                assert_eq!(
+                    cpu.step(&mem),
+                    Err(Trap::IllegalInstruction),
+                    "funct7={funct7:#x} funct3={funct3}"
                 );
                 assert_eq!(cpu.pc, BASE);
                 assert_eq!(cpu.regs, [0; 32]);
