@@ -1,14 +1,10 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
-}
+#![forbid(unsafe_code)]
+//! A small RV32IM emulator core. Guest errors are reported as a [`Trap`], never as a panic.
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+mod cpu;
+mod memory;
+mod trap;
 
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
-}
+pub use cpu::Cpu;
+pub use memory::Memory;
+pub use trap::Trap;
