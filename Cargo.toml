@@ -1,5 +1,5 @@
 [workspace]
 resolver = "3"
-members = ["crates/arena-engine", "crates/rv-core"]
+members = ["crates/arena-cli", "crates/arena-engine", "crates/rv-core"]
 # cargo-fuzz needs nightly and its own dependencies.
 exclude = ["fuzz"]

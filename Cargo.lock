@@ -3,6 +3,14 @@
 version = 4
 
 [[package]]
+name = "arena-cli"
+version = "0.1.0"
+dependencies = [
+ "arena-engine",
+ "rv-core",
+]
+
+[[package]]
 name = "arena-engine"
 version = "0.1.0"
 dependencies = [
