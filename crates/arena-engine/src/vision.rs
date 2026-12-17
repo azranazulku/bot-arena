@@ -1,5 +1,4 @@
-use crate::Direction;
-use crate::{Map, Pos, Tank};
+use crate::{Direction, Map, Pos, Tank};
 
 /// How many tiles far a tank can see.
 pub(crate) const VISION_RANGE: u8 = 8;
