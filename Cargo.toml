@@ -3,3 +3,7 @@ resolver = "3"
 members = ["crates/arena-cli", "crates/arena-engine", "crates/rv-core"]
 # cargo-fuzz needs nightly and its own dependencies.
 exclude = ["fuzz"]
+
+# The tests emulate many millions of instructions. Overflow checks stay enabled.
+[profile.dev]
+opt-level = 1

@@ -28,10 +28,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends clang lld
-      - name: Build RISC-V test programs
+      - name: Build RISC-V programs
         run: |
           make -C tests/riscv
           make -C tests/c-smoke
+          make -C sdk/c/template
+          make -C bots
       - name: Test
         run: cargo test
 
