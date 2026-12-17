@@ -21,6 +21,8 @@ Bot Arena is a programming game platform where bots written by players in C or R
 
 **What the project covers:** A single project brings together processor architecture (the emulator), security (running untrusted code), system design (queue, worker, API) and product (a playable web application).
 
+**Implementation status:** The emulator, the game engine, the C SDK, the built-in bots and the command-line tool exist. The Rust SDK, the browser playground, the server and the web interface do not exist yet; the sections about them describe the plan. [Changes from the original design](#changes-from-the-original-design) lists where the implementation differs.
+
 ## MVP game: Tank Arena
 
 The first game is deliberately simple: grid-based, turn-based, two tanks. The goal is not the game itself but proving that the engine works; new games can be added to the same engine later.
@@ -38,6 +40,15 @@ The first game is deliberately simple: grid-based, turn-based, two tanks. The go
 
 Randomness comes only from the match seed. If a bot wants a random number, it also gets a seed-dependent value from the engine, so the same match always replays in the same way.
 
+**Detailed rules**, as implemented in `arena-engine`:
+
+- **Map:** The layout is symmetric under a 180-degree rotation, so neither side has an advantage, and there is always a path between the tanks. The edge of the map acts as a wall.
+- **Movement:** A tank cannot enter a wall. If both tanks want the same tile or try to swap places, both stay where they are.
+- **Vision:** The cone is 90 degrees wide and reaches 8 tiles ahead. After a `scan`, the tank sees in every direction within the same range for one turn. Walls block the view.
+- **Shots:** A projectile reaches its target in the same turn, has unlimited range and stops at the first wall or tank. A hit costs 1 health. Both tanks can hit each other in the same turn.
+- **End:** If both tanks are destroyed in the same turn, or have equal health after 500 turns, the match is a draw.
+- **Crashed bots:** The tank of a crashed bot waits for the rest of the match, and the match continues.
+
 The numbers (map size, budget, turn limit) are starting values and will be tuned after the first trials.
 
 ## Architecture
@@ -46,7 +57,7 @@ The same Rust engine (highlighted boxes) runs both in the browser as WebAssembly
 
 *Diagram: The same engine runs in two places: trials in the browser, matches on the server (Bot Arena architecture · 2 sides, 6 components)*
 
-**The life of a match:** The player uploads the ELF; the API checks and stores the file and adds the match to the queue. An idle worker picks up the match, runs the two bots in separate VMs, and writes the result and the replay record to the database. The browser fetches the replay and plays it back with its own engine, which is why the replay record is small (seed + bot hashes + actions).
+**The life of a match:** The player uploads the ELF; the API checks and stores the file and adds the match to the queue. An idle worker picks up the match, runs the two bots in separate VMs, and writes the result and the replay record to the database. The browser fetches the replay and plays it back with its own engine, which is why the replay record is small (seed + actions + logs; bot hashes are planned).
 
 ## Bot ABI: how a bot talks to the outside world
 
@@ -61,6 +72,12 @@ A bot talks to the outside only through the `ecall` instruction; there is no oth
 | 5 | `fuel_left()` | Returns the remaining instruction budget for this turn |
 
 An undefined call number, an invalid instruction or an out-of-bounds memory access produces a **trap**: the bot is considered crashed for that match and its tank stays where it is. The server is never affected.
+
+Invalid arguments crash the bot in the same way: an undefined action, a buffer that is not entirely inside the bot's memory, a `get_state` buffer larger than 4096 bytes, or a single `log` message longer than 256 bytes. If several messages exceed 256 bytes in one turn, the rest is cut off, and `log` returns the number of bytes accepted. Control characters in logged text are replaced.
+
+Every instruction costs 1 unit of the budget, including `ecall`. `get_state` and `log` cost 1 more unit per 4 bytes copied. Otherwise a bot could make the host copy far more data than its instruction budget suggests.
+
+**Turn state:** `get_state` writes the `TurnState` structure, which has a fixed little-endian layout of 1044 bytes. It contains a version number, the turn, the bot's own tank, the enemy if it is in view, and a 32 × 32 map of the tiles in view. The layout is defined in `sdk/c/arena.h` and `crates/arena-engine/src/turn_state.rs`. Later versions may only append fields, and a bot never receives more bytes than it asks for, so older bots keep working.
 
 **Memory layout (1 MiB, fixed):**
 
@@ -85,7 +102,7 @@ int main(void) {
 }
 ```
 
-The SDK comes as `arena.h` (C) and `arena-sdk` (Rust); it includes call wrappers, the `TurnState` struct and a ready-made build command.
+The SDK comes as `arena.h` (C) and, later, `arena-sdk` (Rust); it includes call wrappers, the `TurnState` struct and a ready-made build command.
 
 ## Security: threat model and mitigations
 
@@ -145,7 +162,7 @@ bot-arena/
 │   ├── server/         # Axum API: login, bot upload, ladder
 │   └── worker/         # Process that takes matches from the queue and runs them
 ├── sdk/
-│   ├── c/              # arena.h, linker script, Makefile
+│   ├── c/              # arena.h, startup code, linker script, make rules, template
 │   └── rust/           # arena-sdk crate
 ├── bots/               # Example and built-in bots
 ├── web/                # Angular frontend
@@ -163,4 +180,10 @@ The first four stages need no server and end with a shareable playground link; e
 
 *Diagram: The first 4 stages produce a serverless showcase; the server comes last (Roadmap · 6 stages, each ending with a gate)*
 
-**First concrete step:** Install the Rust toolchain and write the first test in `rv-core` that decodes and executes a single instruction (`ADDI`).
+**First concrete step (done):** Install the Rust toolchain and write the first test in `rv-core` that decodes and executes a single instruction (`ADDI`).
+
+## Changes from the original design
+
+- **Extra cost of calls:** The original design charged 1 unit for every `ecall`. `get_state` and `log` now also cost fuel in proportion to the data copied.
+- **No bot hashes in replays yet:** A replay stores the seed, the actions, the logs and the result. Hashing the bots is left for the server stage, which also names bot files by hash. Until then, a replay can be checked in two ways: the recorded actions must lead to the recorded result, and, if both bot files are available, playing the match again must give identical turns. The first check alone does not prove which bots played.
+- **Differential testing is not done yet:** The emulator passes the supported `riscv-tests`, and CI fuzzes it, but the results are not compared with a reference emulator.
