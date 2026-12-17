@@ -1,0 +1,33 @@
+[package]
+name = "bot-arena-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+rv-core = { path = "../crates/rv-core" }
+
+[[bin]]
+name = "run_words"
+path = "fuzz_targets/run_words.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "load_elf"
+path = "fuzz_targets/load_elf.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "run_elf"
+path = "fuzz_targets/run_elf.rs"
+test = false
+doc = false
+bench = false
