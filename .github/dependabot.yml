@@ -23,6 +23,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # Only even versions of Node get long-term support, so a new major version is chosen
+      # by hand.
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: docker-compose
     directory: /
     schedule:
