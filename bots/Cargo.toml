@@ -9,6 +9,11 @@ publish = false
 autobins = false
 
 [[bin]]
+name = "sniper"
+path = "sniper.rs"
+test = false
+
+[[bin]]
 name = "panic"
 path = "malicious/panic.rs"
 test = false

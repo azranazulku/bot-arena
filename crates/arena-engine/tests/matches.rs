@@ -83,8 +83,25 @@ fn hunter_logs_only_when_its_plan_changes() {
 }
 
 #[test]
+fn sniper_beats_spinner_from_a_distance() {
+    let (mut wins, mut losses, mut unharmed) = (0, 0, 0);
+    for seed in 0..25 {
+        let replay = play_bots(seed, "sniper", "spinner");
+        match replay.result.outcome {
+            Outcome::Win(Player::One) => wins += 1,
+            Outcome::Win(Player::Two) => losses += 1,
+            Outcome::Draw => {}
+        }
+        unharmed += u32::from(replay.result.health[0] == 3);
+    }
+    println!("{wins} wins, {losses} losses, unharmed in {unharmed} of 25 matches");
+    assert!(wins > 12 && losses <= 2, "{wins} wins, {losses} losses");
+    assert!(unharmed > 12, "unharmed in only {unharmed} matches");
+}
+
+#[test]
 fn built_in_bots_never_crash_and_give_reproducible_matches() {
-    let bots = ["spinner", "wanderer", "hunter"];
+    let bots = ["spinner", "wanderer", "hunter", "sniper"];
     for first in bots {
         for second in bots {
             let replay = play_bots(42, first, second);

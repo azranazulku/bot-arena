@@ -56,7 +56,7 @@ jobs:
           make -C bots
       - name: Check that Rust bots do not contain local paths
         run: |
-          if grep --files-with-matches --text "$PWD" bots/build/malicious/panic.elf; then exit 1; fi
+          if grep --files-with-matches --text "$PWD" bots/build/sniper.elf bots/build/malicious/panic.elf; then exit 1; fi
       - name: Test
         run: cargo test
 

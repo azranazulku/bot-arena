@@ -5,7 +5,7 @@ BOTS := spinner wanderer hunter \
         malicious/unknown_call
 
 # Written in Rust; the names are those of the binaries in Cargo.toml.
-RUST_BOTS := malicious/panic
+RUST_BOTS := sniper malicious/panic
 
 BUILD_DIR := build
 BOT_CFLAGS := -O2 -Wall -Wextra -Werror
