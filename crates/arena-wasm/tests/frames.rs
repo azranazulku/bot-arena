@@ -5,7 +5,7 @@
 use std::fs;
 
 use arena_engine::play;
-use arena_wasm::BrowserMatch;
+use arena_wasm::{BrowserMatch, BrowserReplay};
 use rv_core::Vm;
 
 fn bot(name: &str) -> Vec<u8> {
@@ -63,4 +63,35 @@ fn frames_report_fuel_actions_and_crashes() {
     assert_eq!(frame.crash(0), None);
     let crash = frame.crash(1).unwrap();
     assert_eq!(crash, "undefined call number in turn 1");
+}
+
+#[test]
+fn replay_shows_the_same_as_the_match() {
+    for (first, second) in [
+        ("hunter", "sniper"),
+        ("spinner", "malicious/unknown_call"),
+        ("malicious/panic", "wanderer"),
+    ] {
+        let mut battle = start(first, second, 2);
+        let live: Vec<_> = std::iter::from_fn(|| battle.step()).collect();
+        let mut replay = BrowserReplay::new(&battle.replay().unwrap())
+            .unwrap_or_else(|_| panic!("the replay is valid"));
+        assert_eq!(replay.walls(), battle.walls());
+        assert_eq!(replay.current().crash(1), None);
+        let recorded: Vec<_> = std::iter::from_fn(|| replay.step()).collect();
+        assert_eq!(recorded.len(), live.len());
+        for (a, b) in recorded.iter().zip(&live) {
+            assert_eq!(a.turn(), b.turn());
+            for player in [0, 1] {
+                assert_eq!(a.tank(player), b.tank(player));
+                assert_eq!(a.action(player), b.action(player));
+                assert_eq!(a.log(player), b.log(player));
+                assert_eq!(a.shot(player), b.shot(player));
+                assert_eq!(a.crash(player), b.crash(player));
+                assert_eq!(a.visible(player), b.visible(player));
+                assert_eq!(a.fuel_left(player), None);
+            }
+        }
+        assert_eq!(replay.outcome(), battle.outcome());
+    }
 }

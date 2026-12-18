@@ -115,7 +115,6 @@ jobs:
         with:
           path: web/dist/web/browser
 
-  # Publishes the playground, but only from main and only if the tests pass.
   # The full version in its real containers, with malicious bots.
   end-to-end:
     runs-on: ubuntu-latest
@@ -134,6 +133,7 @@ jobs:
       - name: Build the images and test them
         run: node tests/e2e/run.mjs --build
 
+  # Publishes the playground, but only from main and only if the tests pass.
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [check, web]

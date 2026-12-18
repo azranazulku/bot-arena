@@ -39,6 +39,11 @@ try {
     const battle = new arena.BrowserMatch(a, b, seed);
     for (let frame; (frame = battle.step()); ) frame.free();
     const actual = Buffer.from(battle.replay());
+
+    const replayed = new arena.BrowserReplay(expected);
+    for (let frame; (frame = replayed.step()); ) frame.free();
+    assert.equal(replayed.outcome(), battle.outcome());
+    replayed.free();
     battle.free();
 
     assert.ok(expected.equals(actual), `${first} vs ${second}, seed ${seed} differs`);
@@ -50,4 +55,5 @@ try {
 
 assert.throws(() => arena.checkBot(new Uint8Array([1, 2, 3])), /truncated/);
 assert.throws(() => arena.checkBot(new TextEncoder().encode('#!/bin/sh')), /not an ELF file/);
+assert.throws(() => new arena.BrowserReplay(new Uint8Array([1, 2, 3])));
 console.log('invalid files are rejected');
