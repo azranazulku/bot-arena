@@ -1,5 +1,7 @@
 /target
 .DS_Store
+# Contains secrets; see .env.example.
+/.env
 docs/design-tr.md
 # Bots made by copying an SDK template.
 /my-bot/

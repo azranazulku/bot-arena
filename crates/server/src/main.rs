@@ -2,6 +2,7 @@
 
 use std::env;
 use std::error::Error;
+use std::net::SocketAddr;
 
 use arena_store::{BotFiles, Limits, Store};
 use server::{App, GitHub, add_built_in_bots, parse_origin, router};
@@ -9,6 +10,22 @@ use tokio::net::TcpListener;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
+    match env::args().nth(1).as_deref() {
+        None => run().await,
+        Some("check-health") => check_health().await,
+        Some(_) => Err("usage: server [check-health]".into()),
+    }
+}
+
+/// Fails unless the server in the same container works.
+async fn check_health() -> Result<(), Box<dyn Error>> {
+    let address: SocketAddr = variable("LISTEN")?.parse()?;
+    let url = format!("http://localhost:{}/api/health", address.port());
+    reqwest::get(url).await?.error_for_status()?;
+    Ok(())
+}
+
+async fn run() -> Result<(), Box<dyn Error>> {
     tracing_subscriber::fmt().init();
     let store = Store::connect(&variable("DATABASE_URL")?).await?;
     store.migrate().await?;

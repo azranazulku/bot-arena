@@ -19,3 +19,15 @@ updates:
     directory: /
     schedule:
       interval: weekly
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      # A new major version cannot read the files of the old one.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
