@@ -20,6 +20,8 @@ const matches = [
   ['hunter', 'spinner', 2n],
   ['spinner', 'hunter', 3n],
   ['wanderer', 'hunter', 9n],
+  ['sniper', 'hunter', 10n],
+  ['malicious/panic', 'sniper', 1n],
   ['wanderer', 'wanderer', 18446744073709551615n],
   ['malicious/infinite_loop', 'malicious/wild_write', 1n],
   ['malicious/bad_pointer', 'malicious/unknown_call', 1n],

@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 
 make -s -C ../bots
 mkdir -p generated/bots
-for bot in hunter spinner wanderer; do
+for bot in hunter sniper spinner wanderer; do
     cp "../bots/build/$bot.elf" generated/bots/
 done
 ../crates/arena-wasm/build.sh generated/engine

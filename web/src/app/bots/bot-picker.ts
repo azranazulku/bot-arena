@@ -18,10 +18,9 @@ import { BUILT_IN_BOTS } from './built-in';
         </select>
       </label>
       <label class="button upload">
-        Upload .elf
+        Upload ELF
         <input
           type="file"
-          accept=".elf"
           [attr.aria-label]="'Upload an ELF file as bot ' + letter()"
           (change)="upload($event)"
         />
