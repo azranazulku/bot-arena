@@ -1,5 +1,5 @@
 import { frame } from '../engine/testing';
-import { collectLog, summarize } from './report';
+import { collectLog, isSameLog, summarize } from './report';
 
 describe('collectLog', () => {
   const frames = [
@@ -17,6 +17,23 @@ describe('collectLog', () => {
     ]);
     expect(collectLog(frames, 1, 4, 10)).toEqual([{ turn: 1, text: 'other bot' }]);
     expect(collectLog([], 0, 0, 10)).toEqual([]);
+  });
+
+  it('gives every line its turn', () => {
+    const lines = [frame(0), frame(1, { log: 'one\n' }), frame(2, { log: 'two\n\nthree\n' })];
+    expect(collectLog(lines, 0, 2, 10)).toEqual([
+      { turn: 1, text: 'one' },
+      { turn: 2, text: 'two' },
+      { turn: 2, text: '' },
+      { turn: 2, text: 'three' },
+    ]);
+    expect(collectLog(lines, 0, 2, 1)).toEqual([{ turn: 2, text: 'three' }]);
+  });
+
+  it('can tell whether the log has changed', () => {
+    const log = collectLog(frames, 0, 1, 10);
+    expect(isSameLog(log, collectLog(frames, 0, 2, 10))).toBe(true);
+    expect(isSameLog(log, collectLog(frames, 0, 3, 10))).toBe(false);
   });
 
   it('keeps only the latest entries', () => {

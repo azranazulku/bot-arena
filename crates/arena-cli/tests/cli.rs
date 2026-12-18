@@ -78,8 +78,10 @@ fn replay_of_another_bot_is_rejected() {
 
     // The record itself is fine, but these bots did not play it.
     assert_succeeds(&["verify", file]);
-    let message = "different action in turn";
+    // The wanderer starts with the same action as the hunter, but it logs nothing.
+    let message = "log a different text in turn 1";
     assert_fails(&["verify", file, &wanderer, &spinner], 1, message);
+    let message = "different action in turn 1";
     assert_fails(&["verify", file, &spinner, &hunter], 1, message);
 }
 

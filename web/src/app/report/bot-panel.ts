@@ -10,9 +10,9 @@ import {
 import { MatchRunner } from '../engine/match-runner';
 import { ACTIONS, Player } from '../engine/protocol';
 import { Playback } from '../playback/playback';
-import { collectLog } from './report';
+import { collectLog, isSameLog } from './report';
 
-const MAX_LOG_ENTRIES = 100;
+const MAX_LOG_LINES = 100;
 
 /** Debug information about one bot at the turn shown. */
 @Component({
@@ -42,7 +42,7 @@ const MAX_LOG_ENTRIES = 100;
       }
       <!-- The text comes from the bot. Interpolation always shows it as plain text. -->
       <div #log class="log" role="group" tabindex="0" [attr.aria-label]="'Log of bot ' + letter()">
-        @for (entry of entries(); track entry.turn) {
+        @for (entry of entries(); track $index) {
           <div class="entry">
             <span class="turn">{{ entry.turn }}</span>
             <bdi>{{ entry.text }}</bdi>
@@ -69,12 +69,14 @@ export class BotPanel {
     return action == null ? '–' : ACTIONS[action];
   });
   protected readonly fuel = computed(() => this.state()?.fuelLeft?.toLocaleString('en') ?? '–');
-  protected readonly entries = computed(() =>
-    collectLog(this.runner.frames(), this.player(), this.playback.turn(), MAX_LOG_ENTRIES),
+  /** The log up to the turn shown. Only changes when there are other lines to show. */
+  protected readonly entries = computed(
+    () => collectLog(this.runner.frames(), this.player(), this.playback.turn(), MAX_LOG_LINES),
+    { equal: isSameLog },
   );
 
   constructor() {
-    // Keep the newest entry in view.
+    // Keep the newest line in view, without disturbing a user who scrolls between lines.
     afterRenderEffect(() => {
       this.entries();
       const element = this.log().nativeElement;

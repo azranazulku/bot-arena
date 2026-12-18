@@ -1,11 +1,12 @@
 import { ACTIONS, Frame, Player } from '../engine/protocol';
 
+/** One line of log output. */
 export interface LogEntry {
   readonly turn: number;
   readonly text: string;
 }
 
-/** Returns the last `limit` log entries of a player up to and including `turn`. */
+/** Returns the last `limit` log lines of a player up to and including `turn`. */
 export function collectLog(
   frames: readonly Frame[],
   player: Player,
@@ -14,11 +15,21 @@ export function collectLog(
 ): LogEntry[] {
   const entries: LogEntry[] = [];
   for (let index = Math.min(turn, frames.length - 1); index >= 0; index--) {
-    if (entries.length === limit) break;
-    const text = frames[index].players[player].log;
-    if (text) entries.push({ turn: frames[index].turn, text });
+    if (entries.length >= limit) break;
+    const { turn, players } = frames[index];
+    const log = players[player].log.replace(/\n$/, '');
+    if (!log) continue;
+    const lines = log.split('\n').map((text) => ({ turn, text }));
+    entries.push(...lines.reverse());
   }
-  return entries.reverse();
+  return entries.slice(0, limit).reverse();
+}
+
+export function isSameLog(a: readonly LogEntry[], b: readonly LogEntry[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((entry, index) => entry.turn === b[index].turn && entry.text === b[index].text)
+  );
 }
 
 export interface Summary {

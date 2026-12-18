@@ -50,6 +50,39 @@ fn hunter_beats_spinner() {
 }
 
 #[test]
+fn hunter_logs_only_when_its_plan_changes() {
+    let mut all = String::new();
+    for seed in 0..25 {
+        let replay = play_bots(seed, "hunter", "spinner");
+        let logs: Vec<&str> = replay.turns.iter().map(|t| t.logs[0].as_str()).collect();
+        assert!(
+            logs[0].starts_with("searching: heading to ("),
+            "seed {seed}"
+        );
+        for log in logs.iter().filter(|log| !log.is_empty()) {
+            // Well below the limit of 256 bytes, so nothing is ever cut off.
+            assert!(
+                log.len() <= 128 && log.ends_with('\n'),
+                "seed {seed}: {log:?}"
+            );
+        }
+        let lines: Vec<&str> = logs.iter().flat_map(|log| log.lines()).collect();
+        assert!(lines.windows(2).all(|pair| pair[0] != pair[1]), "{lines:?}");
+        assert!(lines.len() < logs.len() / 2, "seed {seed}: {lines:?}");
+        all.extend(logs);
+    }
+    for message in [
+        "enemy spotted at (",
+        "chasing: last seen at (",
+        "flanking: avoiding its front and left\n",
+        "fire!\n",
+        "lost the enemy, scanning\n",
+    ] {
+        assert!(all.contains(message), "{message:?} was never logged");
+    }
+}
+
+#[test]
 fn built_in_bots_never_crash_and_give_reproducible_matches() {
     let bots = ["spinner", "wanderer", "hunter"];
     for first in bots {
