@@ -19,7 +19,7 @@ pub async fn add(uri: Uri, mut response: Response) -> Response {
             if is_worker { WORKER_CSP } else { CSP },
         ),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-        (header::REFERRER_POLICY, "no-referrer"),
+        (header::REFERRER_POLICY, "same-origin"),
         (
             header::CACHE_CONTROL,
             // Answers of the API can be private. Browsers may keep files, but must ask

@@ -40,6 +40,15 @@ export class MatchRunner {
 
   /** Starts a match and drops the previous one, even if it is still running. */
   start(bots: [Uint8Array, Uint8Array], seed: bigint): void {
+    this.show({ kind: 'play', wasmUrl: engineUrl(), bots, seed });
+  }
+
+  /** Shows a recorded match, and drops the previous one like `start`. */
+  watch(file: Uint8Array<ArrayBuffer>): void {
+    this.show({ kind: 'watch', wasmUrl: engineUrl(), file });
+  }
+
+  private show(request: WorkerRequest): void {
     this.stopCurrent();
     this._status.set('running');
     this._error.set('');
@@ -48,29 +57,26 @@ export class MatchRunner {
     this._outcome.set(null);
     this._replay.set(null);
 
-    this.stopCurrent = this.request(
-      { kind: 'play', wasmUrl: engineUrl(), bots, seed },
-      (message) => {
-        switch (message.kind) {
-          case 'started':
-            this._walls.set(message.walls);
-            this._frames.set([message.frame]);
-            return false;
-          case 'frames':
-            this._frames.update((frames) => [...frames, ...message.frames]);
-            return false;
-          case 'finished':
-            this._outcome.set(message.outcome);
-            this._replay.set(message.replay);
-            this._status.set('finished');
-            return true;
-          default:
-            this._error.set(message.kind === 'failed' ? message.reason : 'unexpected answer');
-            this._status.set('failed');
-            return true;
-        }
-      },
-    );
+    this.stopCurrent = this.request(request, (message) => {
+      switch (message.kind) {
+        case 'started':
+          this._walls.set(message.walls);
+          this._frames.set([message.frame]);
+          return false;
+        case 'frames':
+          this._frames.update((frames) => [...frames, ...message.frames]);
+          return false;
+        case 'finished':
+          this._outcome.set(message.outcome);
+          this._replay.set(message.replay);
+          this._status.set('finished');
+          return true;
+        default:
+          this._error.set(message.kind === 'failed' ? message.reason : 'unexpected answer');
+          this._status.set('failed');
+          return true;
+      }
+    });
   }
 
   /** Checks a bot with the engine's ELF loader. Returns what is wrong with it, or null. */

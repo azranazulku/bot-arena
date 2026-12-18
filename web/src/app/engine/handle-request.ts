@@ -10,7 +10,7 @@ import {
 } from './protocol';
 
 /** The part of the WebAssembly module that is needed here. */
-export type Engine = Pick<typeof ArenaWasm, 'BrowserMatch' | 'checkBot'>;
+export type Engine = Pick<typeof ArenaWasm, 'BrowserMatch' | 'BrowserReplay' | 'checkBot'>;
 
 /** Turns per message. Sending them in groups keeps the page responsive. */
 const BATCH_SIZE = 20;
@@ -25,21 +25,23 @@ export function handleRequest(
     if (request.kind === 'check') {
       engine.checkBot(request.file);
       post({ kind: 'checked' });
+    } else if (request.kind === 'play') {
+      const match = new engine.BrowserMatch(request.bots[0], request.bots[1], request.seed);
+      play(match, () => match.replay() as Uint8Array<ArrayBuffer>, post);
     } else {
-      play(engine, request.bots, request.seed, post);
+      play(new engine.BrowserReplay(request.file), () => request.file, post);
     }
   } catch (error) {
     post({ kind: 'failed', reason: error instanceof Error ? error.message : String(error) });
   }
 }
 
+/** Sends every turn of a match or of a recorded match. */
 function play(
-  engine: Engine,
-  bots: [Uint8Array, Uint8Array],
-  seed: bigint,
+  match: ArenaWasm.BrowserMatch | ArenaWasm.BrowserReplay,
+  getReplay: () => Uint8Array<ArrayBuffer>,
   post: (message: WorkerMessage) => void,
 ): void {
-  const match = new engine.BrowserMatch(bots[0], bots[1], seed);
   post({ kind: 'started', walls: match.walls(), frame: copyFrame(match.current()) });
 
   let frames: Frame[] = [];
@@ -54,7 +56,7 @@ function play(
   post({
     kind: 'finished',
     outcome: match.outcome() as Outcome,
-    replay: match.replay() as Uint8Array<ArrayBuffer>,
+    replay: getReplay(),
   });
 }
 

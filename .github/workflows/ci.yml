@@ -105,6 +105,8 @@ jobs:
       - name: Build
         run: npm run build -- --base-href /bot-arena/
         working-directory: web
+      - name: Check that the playground does not refer to a server
+        run: if grep --recursive --files-with-matches '/api/' web/dist/web/browser; then exit 1; fi
       - name: Compare with the command-line tool
         run: |
           cargo build --release --locked -p arena-cli

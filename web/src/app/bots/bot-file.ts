@@ -12,7 +12,7 @@ export async function readBotFile(
   check: (program: Uint8Array) => Promise<string | null>,
 ): Promise<Bot> {
   if (file.size > MAX_BOT_SIZE) throw new Error('the file is larger than 256 KiB');
-  let program: Uint8Array;
+  let program: Uint8Array<ArrayBuffer>;
   try {
     program = new Uint8Array(await file.arrayBuffer());
   } catch {

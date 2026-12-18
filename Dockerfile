@@ -27,7 +27,7 @@ COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web ./
 COPY --from=rust /src/web/generated generated
-RUN npx ng build
+RUN npx ng build --configuration production,server
 
 # The final images contain no shell and no other programs.
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS base

@@ -29,7 +29,7 @@ export interface PlayerFrame {
   readonly action: number | null;
   /** Text logged in this turn. It comes from the bot: only ever show it as plain text. */
   readonly log: string;
-  /** Instructions left at the end of the turn, or null before the first turn. */
+  /** Instructions left at the end of the turn, or null before the first turn and in replays. */
   readonly fuelLeft: number | null;
   readonly shot: Shot | null;
   /** Why and when the bot crashed, or null. */
@@ -49,7 +49,8 @@ export type Outcome = 0 | 1 | 2;
 
 export type WorkerRequest =
   | { kind: 'check'; wasmUrl: string; file: Uint8Array }
-  | { kind: 'play'; wasmUrl: string; bots: [Uint8Array, Uint8Array]; seed: bigint };
+  | { kind: 'play'; wasmUrl: string; bots: [Uint8Array, Uint8Array]; seed: bigint }
+  | { kind: 'watch'; wasmUrl: string; file: Uint8Array<ArrayBuffer> };
 
 export type WorkerMessage =
   | { kind: 'checked' }

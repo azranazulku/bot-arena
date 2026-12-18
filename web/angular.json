@@ -62,6 +62,14 @@
               "optimization": false,
               "extractLicenses": false,
               "sourceMap": true
+            },
+            "server": {
+              "fileReplacements": [
+                {
+                  "replace": "src/app/app.ts",
+                  "with": "src/app/server/app.ts"
+                }
+              ]
             }
           },
           "defaultConfiguration": "production"

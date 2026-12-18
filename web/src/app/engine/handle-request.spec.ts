@@ -26,10 +26,22 @@ function fakeEngine(turns: number) {
     outcome = () => 1;
     replay = () => new Uint8Array([1, 2]);
   }
+  class BrowserReplay extends BrowserMatch {
+    constructor(file: Uint8Array) {
+      super();
+      if (file.length === 0) throw new Error('not a replay');
+    }
+    override replay = () => {
+      throw new Error('a replay has no such method');
+    };
+  }
   const checkBot = (file: Uint8Array) => {
     if (file.length === 0) throw new Error('the file is truncated');
   };
-  return { engine: { BrowserMatch, checkBot } as unknown as Engine, open: () => openFrames };
+  return {
+    engine: { BrowserMatch, BrowserReplay, checkBot } as unknown as Engine,
+    open: () => openFrames,
+  };
 }
 
 function answers(engine: Engine, request: Partial<WorkerRequest>): WorkerMessage[] {
@@ -53,6 +65,18 @@ describe('handleRequest', () => {
       replay: new Uint8Array([1, 2]),
     });
     expect(open()).toBe(0);
+  });
+
+  it('plays a replay and returns the same file', () => {
+    const file = new Uint8Array([7, 8]);
+    const { engine, open } = fakeEngine(3);
+    const messages = answers(engine, { kind: 'watch', file });
+    expect(messages.map(({ kind }) => kind)).toEqual(['started', 'frames', 'finished']);
+    expect(messages[2]).toEqual({ kind: 'finished', outcome: 1, replay: file });
+    expect(open()).toBe(0);
+    expect(answers(engine, { kind: 'watch', file: new Uint8Array() })).toEqual([
+      { kind: 'failed', reason: 'not a replay' },
+    ]);
   });
 
   it('converts frames to plain values', () => {

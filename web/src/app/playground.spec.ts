@@ -1,11 +1,11 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { App } from './app';
+import { Playground } from './playground';
 import { CREATE_WORKER } from './engine/match-runner';
 import { FakeWorker, frame } from './engine/testing';
 
-describe('App', () => {
+describe('Playground', () => {
   let worker: FakeWorker;
-  let fixture: ComponentFixture<App>;
+  let fixture: ComponentFixture<Playground>;
   let page: HTMLElement;
 
   const text = (selector: string) =>
@@ -33,7 +33,7 @@ describe('App', () => {
     vi.stubGlobal('fetch', async () => new Response(new Uint8Array([1])));
     const create = () => (worker = new FakeWorker()) as unknown as Worker;
     TestBed.configureTestingModule({ providers: [{ provide: CREATE_WORKER, useValue: create }] });
-    fixture = TestBed.createComponent(App);
+    fixture = TestBed.createComponent(Playground);
     page = fixture.nativeElement;
     await vi.waitFor(() => expect(worker).toBeDefined());
     await fixture.whenStable();
