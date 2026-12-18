@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!--
+      GitHub Pages cannot send headers, so the policy is set here. It allows nothing but
+      this site's own files. Inline styles are not allowed either, which is why components
+      have no styles of their own and everything is in styles.css.
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; worker-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; base-uri 'self'; form-action 'none'"
+    />
+    <title>Bot Arena playground</title>
+    <base href="/" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Let two bots fight in a RISC-V emulator in your browser." />
+    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  </head>
+  <body>
+    <app-root></app-root>
+  </body>
+</html>

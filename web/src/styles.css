@@ -1,0 +1,51 @@
+:root {
+  color-scheme: dark;
+  --background: #12161c;
+  --surface: #1b212a;
+  --border: #323c4a;
+  --text: #e6ebf2;
+  --muted: #a3afbf;
+  --accent: #7cc4a4;
+  --player-a: #4da3ff;
+  --player-b: #ffa14a;
+  --error: #ff8f8f;
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--text);
+}
+
+app-root {
+  display: block;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 1.5rem 1.25rem 3rem;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+h1 {
+  font-size: 1.6rem;
+}
+
+.page-header {
+  margin-bottom: 1.25rem;
+}
+
+.page-header p {
+  color: var(--muted);
+}
