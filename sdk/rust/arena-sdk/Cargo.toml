@@ -1,0 +1,10 @@
+[package]
+name = "arena-sdk"
+description = "SDK for writing Bot Arena bots in Rust"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+# Bots are built for another target, so the SDK is not part of the main workspace.
+[workspace]

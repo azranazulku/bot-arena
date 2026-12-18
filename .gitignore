@@ -1,3 +1,9 @@
 /target
 .DS_Store
 docs/design-tr.md
+# Bots made by copying an SDK template.
+/my-bot/
+/sdk/rust/my-bot/
+# These crates have no external dependencies, so their lock files say nothing.
+/sdk/rust/*/Cargo.lock
+/sdk/rust/*/target/
