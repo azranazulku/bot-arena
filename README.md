@@ -4,6 +4,10 @@
 
 Bot Arena is a programming game in development. Players write bots, compile them to RISC-V, and have them compete against each other. Bots can be written in C today; a Rust SDK is planned. The bots run inside an emulator written for this project, which isolates them from the host, gives each one the same instruction budget, and makes every match reproducible.
 
+**[Open the playground](https://azranazulku.github.io/bot-arena/)** to watch the built-in bots or upload your own.
+
+![The playground: two tanks shoot at each other in an arena with walls, next to the match setup and a panel for each bot](docs/playground.png)
+
 ## Status
 
 Working:
@@ -12,8 +16,9 @@ Working:
 - **Game engine** (`arena-engine`): the Tank Arena rules, the calls available to bots, and replays that can be verified
 - **[C SDK](sdk/c)** and [built-in bots](bots)
 - **Command-line tool** (`arena-cli`): plays, draws and verifies matches
+- **[Browser playground](web)**: runs the same engine as WebAssembly, with playback, debug output and replay download
 
-Not built yet: the Rust SDK, the browser playground, the server with its ladder, and the web interface. For now, matches can only be played on the command line.
+Not built yet: the Rust SDK, and the server with accounts, matches between players and a ladder. The playground cannot open saved replays yet; use the command-line tool to check them.
 
 The emulator passes 49 of the 51 user-level RV32I and RV32M tests (`rv32ui` and `rv32um`) in the official [riscv-tests](https://github.com/riscv-software-src/riscv-tests) suite. The other two are not run because they cover features that are left out on purpose:
 
@@ -30,7 +35,7 @@ You need a recent stable [Rust toolchain](https://rustup.rs), plus clang and LLD
 brew install llvm lld
 ```
 
-On Debian or Ubuntu, use `sudo apt install clang lld make`. Run all commands below from the repository root.
+On Debian or Ubuntu, use `sudo apt install clang lld make`. Run all commands below from the repository root. The playground needs a few more tools; see [web/README.md](web/README.md).
 
 ## Playing a match
 
@@ -59,9 +64,13 @@ make -C bots
 cargo test
 ```
 
+The tests of the playground are described in [web/README.md](web/README.md).
+
 ## Security
 
 Bots are treated as untrusted code. `rv-core` and `arena-engine` contain no unsafe Rust, and clippy rejects common panicking constructs in them. CI fuzzes the emulator and the ELF loader briefly on every push; see [fuzz/README.md](fuzz/README.md) to run the fuzzers yourself.
+
+In the playground, matches run in a web worker that is stopped after 60 seconds. Bot names and log output are shown as plain text.
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
 

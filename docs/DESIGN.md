@@ -21,7 +21,7 @@ Bot Arena is a programming game platform where bots written by players in C or R
 
 **What the project covers:** A single project brings together processor architecture (the emulator), security (running untrusted code), system design (queue, worker, API) and product (a playable web application).
 
-**Implementation status:** The emulator, the game engine, the C SDK, the built-in bots and the command-line tool exist. The Rust SDK, the browser playground, the server and the web interface do not exist yet; the sections about them describe the plan. [Changes from the original design](#changes-from-the-original-design) lists where the implementation differs.
+**Implementation status:** The emulator, the game engine, the C SDK, the built-in bots, the command-line tool and the browser playground exist. The Rust SDK, the server and the parts of the web interface that need it do not exist yet; the sections about them describe the plan. [Changes from the original design](#changes-from-the-original-design) lists where the implementation differs.
 
 ## MVP game: Tank Arena
 
@@ -186,4 +186,6 @@ The first four stages need no server and end with a shareable playground link; e
 
 - **Extra cost of calls:** The original design charged 1 unit for every `ecall`. `get_state` and `log` now also cost fuel in proportion to the data copied.
 - **No bot hashes in replays yet:** A replay stores the seed, the actions, the logs and the result. Hashing the bots is left for the server stage, which also names bot files by hash. Until then, a replay can be checked in two ways: the recorded actions must lead to the recorded result, and, if both bot files are available, playing the match again must give identical turns. The first check alone does not prove which bots played.
+- **The playground does not open replays yet:** It plays matches and saves their replays, but a saved replay can only be checked with the command-line tool.
+- **Time limit in the playground:** A match runs in a web worker that the page stops after 60 seconds. This only protects the page; the result of a match never depends on time.
 - **Differential testing is not done yet:** The emulator passes the supported `riscv-tests`, and CI fuzzes it, but the results are not compared with a reference emulator.
