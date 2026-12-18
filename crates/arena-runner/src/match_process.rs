@@ -14,7 +14,8 @@ pub fn run(input: &mut impl Read, output: &mut impl Write) -> io::Result<()> {
     play_match(&request).write(output)
 }
 
-fn play_match(request: &Request) -> Response {
+/// Plays a match in this process.
+pub fn play_match(request: &Request) -> Response {
     let [first, second] = request.bots.each_ref().map(|bot| Vm::from_elf(bot));
     match (first, second) {
         (Ok(first), Ok(second)) => Response::Played(play(request.seed, [first, second]).to_bytes()),
