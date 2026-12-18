@@ -1,3 +1,6 @@
+// Nothing here may panic. A possible panic would put the path of this file, and with it the
+// player's user name, into every bot that logs something.
+
 use core::fmt::{self, Write};
 
 use crate::call::log_bytes;
@@ -10,7 +13,7 @@ pub const MAX_LOG: usize = 256;
 /// Use [`log!`](crate::log!) to log values.
 pub fn log(text: &str) {
     // A longer message would crash the bot.
-    log_bytes(&text.as_bytes()[..text.floor_char_boundary(MAX_LOG)]);
+    log_bytes(start_of(text, MAX_LOG).as_bytes());
 }
 
 /// Logs a line. Takes the same arguments as `format!`.
@@ -31,6 +34,11 @@ pub fn log_line(message: fmt::Arguments) {
     log_bytes(line.as_bytes());
 }
 
+/// Returns as many whole characters from the start of `text` as fit into `size` bytes.
+fn start_of(text: &str, size: usize) -> &str {
+    text.get(..text.floor_char_boundary(size)).unwrap_or(text)
+}
+
 /// A line of at most [`MAX_LOG`] bytes.
 struct Line {
     bytes: [u8; MAX_LOG],
@@ -46,17 +54,19 @@ impl Line {
     }
 
     fn as_bytes(&self) -> &[u8] {
-        &self.bytes[..self.len]
+        self.bytes.get(..self.len).unwrap_or_default()
     }
 }
 
 impl Write for Line {
     fn write_str(&mut self, text: &str) -> fmt::Result {
-        let space = &mut self.bytes[self.len..];
-        let fitting = text.floor_char_boundary(space.len());
-        space[..fitting].copy_from_slice(&text.as_bytes()[..fitting]);
-        self.len += fitting;
-        if fitting == text.len() {
+        let space = self.bytes.get_mut(self.len..).unwrap_or_default();
+        let fitting = start_of(text, space.len());
+        for (to, from) in space.iter_mut().zip(fitting.bytes()) {
+            *to = from;
+        }
+        self.len += fitting.len();
+        if fitting.len() == text.len() {
             Ok(())
         } else {
             Err(fmt::Error)
@@ -73,6 +83,13 @@ mod tests {
         let mut line = Line::new();
         assert!(writeln!(line, "enemy at ({},{})", 28, 3).is_ok());
         assert_eq!(line.as_bytes(), b"enemy at (28,3)\n");
+    }
+
+    #[test]
+    fn text_is_cut_between_characters() {
+        assert_eq!(start_of("aé", 5), "aé");
+        assert_eq!(start_of("aé", 2), "a");
+        assert_eq!(start_of("aé", 0), "");
     }
 
     #[test]

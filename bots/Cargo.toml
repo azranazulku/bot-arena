@@ -1,0 +1,26 @@
+# The bots written in Rust. `make` builds them together with the ones in C.
+
+[package]
+name = "bots"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+autobins = false
+
+[[bin]]
+name = "panic"
+path = "malicious/panic.rs"
+test = false
+
+[dependencies]
+arena-sdk = { path = "../sdk/rust/arena-sdk" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+strip = true
+
+# Bots are built for another target, so they are not part of the main workspace.
+[workspace]

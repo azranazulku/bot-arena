@@ -4,14 +4,24 @@ BOTS := spinner wanderer hunter \
         malicious/infinite_loop malicious/wild_write malicious/bad_pointer \
         malicious/unknown_call
 
+# Written in Rust; the names are those of the binaries in Cargo.toml.
+RUST_BOTS := malicious/panic
+
 BUILD_DIR := build
 BOT_CFLAGS := -O2 -Wall -Wextra -Werror
 
-all: $(BOTS:%=$(BUILD_DIR)/%.elf)
+all: $(BOTS:%=$(BUILD_DIR)/%.elf) rust-bots
 
 include ../sdk/c/arena.mk
 
-clean:
-	rm -rf $(BUILD_DIR)
+# Cargo finds out itself what has to be built again.
+rust-bots:
+	cargo build --release --quiet
+	@mkdir -p $(BUILD_DIR)/malicious
+	@$(foreach bot,$(RUST_BOTS),cp target/riscv32im-unknown-none-elf/release/$(notdir $(bot)) \
+		$(BUILD_DIR)/$(bot).elf &&) true
 
-.PHONY: all clean
+clean:
+	rm -rf $(BUILD_DIR) target
+
+.PHONY: all rust-bots clean

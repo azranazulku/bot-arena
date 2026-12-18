@@ -18,12 +18,32 @@ jobs:
           submodules: true
       - name: Install Rust
         run: |
-          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy \
+            --target riscv32im-unknown-none-elf
           rustup default stable
       - name: Format
         run: cargo fmt --check
       - name: Lint
         run: cargo clippy --all-targets -- -D warnings
+      - name: Check the Rust SDK
+        working-directory: sdk/rust/arena-sdk
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo clippy --target riscv32im-unknown-none-elf -- -D warnings
+          cargo test
+      # Before clang and lld are installed, to show that Rust bots do not need them.
+      - name: Check the Rust template
+        working-directory: sdk/rust/template
+        run: |
+          cargo fmt --check
+          cargo clippy -- -D warnings
+          cargo build --release
+      - name: Check the Rust bots
+        working-directory: bots
+        run: |
+          cargo fmt --check
+          cargo clippy -- -D warnings
       - name: Install clang and lld
         run: |
           sudo apt-get update
@@ -34,6 +54,9 @@ jobs:
           make -C tests/c-smoke
           make -C sdk/c/template
           make -C bots
+      - name: Check that Rust bots do not contain local paths
+        run: |
+          if grep --files-with-matches --text "$PWD" bots/build/malicious/panic.elf; then exit 1; fi
       - name: Test
         run: cargo test
 
@@ -50,7 +73,8 @@ jobs:
           package-manager-cache: false
       - name: Install Rust and wasm-bindgen
         run: |
-          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup toolchain install stable --profile minimal \
+            --target wasm32-unknown-unknown,riscv32im-unknown-none-elf
           rustup default stable
           version=$(cargo pkgid wasm-bindgen | sed 's/.*[@#]//')
           cargo install wasm-bindgen-cli --locked --version "$version"

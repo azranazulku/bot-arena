@@ -102,6 +102,7 @@ fn malicious_bots_cannot_disturb_a_match() {
         ("malicious/wild_write", Some(CrashReason::MemoryFault)),
         ("malicious/bad_pointer", Some(CrashReason::MemoryFault)),
         ("malicious/unknown_call", Some(CrashReason::UnknownCall)),
+        ("malicious/panic", Some(CrashReason::Breakpoint)),
     ] {
         for seed in 0..5 {
             // The opponent is not affected and wins against a tank that never acts.
@@ -119,6 +120,15 @@ fn malicious_bots_cannot_disturb_a_match() {
             }
         }
     }
+}
+
+#[test]
+fn rust_bots_log_where_they_panic() {
+    let replay = play_bots(1, "malicious/panic", "spinner");
+    let lines: Vec<&str> = replay.turns[0].logs[0].lines().collect();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_eq!(lines[0], "about to panic");
+    assert!(lines[1].starts_with("panicked at malicious/panic.rs:"));
 }
 
 #[test]

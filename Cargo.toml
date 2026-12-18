@@ -2,7 +2,7 @@
 resolver = "3"
 members = ["crates/arena-cli", "crates/arena-engine", "crates/arena-wasm", "crates/rv-core"]
 # cargo-fuzz needs nightly and its own dependencies; bots are built for another target.
-exclude = ["fuzz", "sdk/rust"]
+exclude = ["bots", "fuzz", "sdk/rust"]
 
 # The tests emulate many millions of instructions. Overflow checks stay enabled.
 [profile.dev]

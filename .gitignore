@@ -5,5 +5,7 @@ docs/design-tr.md
 /my-bot/
 /sdk/rust/my-bot/
 # These crates have no external dependencies, so their lock files say nothing.
+/bots/Cargo.lock
+/bots/target/
 /sdk/rust/*/Cargo.lock
 /sdk/rust/*/target/
