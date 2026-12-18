@@ -10,6 +10,11 @@ updates:
     directory: /web
     schedule:
       interval: weekly
+    ignore:
+      # Each Angular version supports only certain TypeScript versions, so a new major
+      # version is adopted together with the Angular update that supports it.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
