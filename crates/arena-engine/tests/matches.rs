@@ -119,6 +119,7 @@ fn malicious_bots_cannot_disturb_a_match() {
         ("malicious/wild_write", Some(CrashReason::MemoryFault)),
         ("malicious/bad_pointer", Some(CrashReason::MemoryFault)),
         ("malicious/unknown_call", Some(CrashReason::UnknownCall)),
+        ("malicious/linux_socket", Some(CrashReason::UnknownCall)),
         ("malicious/panic", Some(CrashReason::Breakpoint)),
     ] {
         for seed in 0..5 {

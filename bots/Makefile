@@ -2,7 +2,7 @@
 
 BOTS := spinner wanderer hunter \
         malicious/infinite_loop malicious/wild_write malicious/bad_pointer \
-        malicious/unknown_call
+        malicious/unknown_call malicious/linux_socket
 
 # Written in Rust; the names are those of the binaries in Cargo.toml.
 RUST_BOTS := sniper malicious/panic

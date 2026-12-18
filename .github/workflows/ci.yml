@@ -116,6 +116,24 @@ jobs:
           path: web/dist/web/browser
 
   # Publishes the playground, but only from main and only if the tests pass.
+  # The full version in its real containers, with malicious bots.
+  end-to-end:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the bots
+        run: |
+          rustup toolchain install stable --profile minimal --target riscv32im-unknown-none-elf
+          rustup default stable
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends clang lld
+          make -C bots
+      - name: Build the images and test them
+        run: node tests/e2e/run.mjs --build
+
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [check, web]
