@@ -1,3 +1,4 @@
+use crate::vision::can_see;
 use crate::{Direction, Map, Pos, turn_state};
 
 /// Health of a tank at the start of a match. A hit costs 1.
@@ -118,6 +119,12 @@ impl Game {
     /// Encodes what `player` knows before the next turn, in the `TurnState` layout.
     pub fn turn_state(&self, player: Player) -> Vec<u8> {
         turn_state::encode(self, player)
+    }
+
+    /// Returns whether the tile at `target` is in view of `player`.
+    pub fn can_see(&self, player: Player, target: Pos) -> bool {
+        let (own, _) = self.tanks_seen_by(player);
+        can_see(&self.map, &own, target)
     }
 
     /// Returns the result once the match is over.
@@ -396,6 +403,14 @@ mod tests {
         let finished = game.clone();
         assert_eq!(game.step([Forward, Fire]), [None, None]);
         assert_eq!(game, finished);
+    }
+
+    #[test]
+    fn each_player_sees_from_their_own_tank() {
+        let game = game((pos(2, 10), East), (pos(20, 10), North));
+        assert!(game.can_see(Player::One, pos(5, 10)));
+        assert!(!game.can_see(Player::Two, pos(5, 10)));
+        assert!(game.can_see(Player::Two, pos(20, 5)));
     }
 
     #[test]

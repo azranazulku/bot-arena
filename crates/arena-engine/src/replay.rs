@@ -1,11 +1,11 @@
-//! Plays matches, and records, stores and verifies them.
+//! Records of matches, and how to store and verify them.
 
 use std::fmt;
 
 use rv_core::Vm;
 
 use crate::bot::{MAX_LOG_BYTES, sanitize};
-use crate::{Action, Bot, CrashReason, Game, MAX_TURNS, Outcome, Player};
+use crate::{Action, CrashReason, Game, MAX_TURNS, Outcome, Player, play};
 
 /// What both players did in one turn.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,53 +38,6 @@ pub struct Replay {
     pub seed: u64,
     pub turns: Vec<Turn>,
     pub result: MatchResult,
-}
-
-/// Plays a match between two freshly loaded bots.
-///
-/// The same seed and the same bots always give exactly the same replay. A bot that
-/// crashes keeps its tank, which then waits until the match is over.
-pub fn play(seed: u64, bots: [Vm; 2]) -> Replay {
-    let [first, second] = bots;
-    let mut first = Bot::new(first, seed, Player::One);
-    let mut second = Bot::new(second, seed, Player::Two);
-    let mut game = Game::new(seed);
-    let mut turns = Vec::new();
-    let mut crashes = [None; 2];
-
-    let outcome = loop {
-        if let Some(outcome) = game.outcome() {
-            break outcome;
-        }
-        // Both bots see the same moment; neither learns what the other is about to do.
-        let first_turn = first.take_turn(&game.turn_state(Player::One));
-        let second_turn = second.take_turn(&game.turn_state(Player::Two));
-        let actions = [first_turn.action, second_turn.action];
-        game.step(actions);
-        turns.push(Turn {
-            actions,
-            logs: [first_turn.log, second_turn.log],
-        });
-
-        for (crash, bot) in crashes.iter_mut().zip([&first, &second]) {
-            if crash.is_none() {
-                *crash = bot.crash().map(|reason| Crash {
-                    turn: game.turns_played(),
-                    reason,
-                });
-            }
-        }
-    };
-
-    Replay {
-        seed,
-        turns,
-        result: MatchResult {
-            outcome,
-            health: game.tanks().map(|tank| tank.health),
-            crashes,
-        },
-    }
 }
 
 /// Why a replay is not a correct record of a match.

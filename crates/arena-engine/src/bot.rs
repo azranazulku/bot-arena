@@ -66,6 +66,8 @@ pub struct BotTurn {
     pub action: Action,
     /// Sanitized text the bot logged; see [`sanitize`].
     pub log: String,
+    /// Instructions left when the turn ended. 0 if the bot had already crashed before.
+    pub fuel_left: u64,
 }
 
 /// A bot taking part in a match.
@@ -103,8 +105,10 @@ impl Bot {
     pub fn take_turn(&mut self, state: &[u8]) -> BotTurn {
         let mut log = Vec::new();
         let mut action = Action::Wait;
+        let mut fuel = 0;
         if self.crash.is_none() {
-            match self.run(state, &mut log) {
+            fuel = std::mem::replace(&mut self.next_fuel, TURN_FUEL);
+            match self.run(state, &mut fuel, &mut log) {
                 Ok(chosen) => action = chosen,
                 Err(reason) => self.crash = Some(reason),
             }
@@ -112,18 +116,25 @@ impl Bot {
         BotTurn {
             action,
             log: sanitize(&String::from_utf8_lossy(&log)),
+            fuel_left: fuel,
         }
     }
 
-    fn run(&mut self, state: &[u8], log: &mut Vec<u8>) -> Result<Action, CrashReason> {
-        let mut fuel = std::mem::replace(&mut self.next_fuel, TURN_FUEL);
+    /// Runs the bot until its turn ends, and keeps `fuel` at the budget that is left.
+    fn run(
+        &mut self,
+        state: &[u8],
+        fuel: &mut u64,
+        log: &mut Vec<u8>,
+    ) -> Result<Action, CrashReason> {
         loop {
-            match self.vm.run(fuel) {
+            let outcome = self.vm.run(*fuel);
+            *fuel = self.vm.fuel_left();
+            match outcome {
                 RunOutcome::Ecall => {}
                 RunOutcome::OutOfFuel => return Ok(Action::Wait),
                 RunOutcome::Trap(trap) => return Err(trap.into()),
             }
-            fuel = self.vm.fuel_left();
 
             let argument = self.vm.reg(Reg::A0);
             let length = self.vm.reg(Reg::A1);
@@ -136,16 +147,16 @@ impl Bot {
                 }
                 CALL_GET_STATE => {
                     let written = self.write_state(argument, length, state)?;
-                    charge(&mut fuel, written);
+                    charge(fuel, written);
                     written
                 }
                 CALL_RANDOM => self.rng.next_u32(),
                 CALL_LOG => {
                     let accepted = self.append_log(argument, length, log)?;
-                    charge(&mut fuel, accepted);
+                    charge(fuel, accepted);
                     accepted
                 }
-                CALL_FUEL_LEFT => u32::try_from(fuel).unwrap_or(u32::MAX),
+                CALL_FUEL_LEFT => u32::try_from(*fuel).unwrap_or(u32::MAX),
                 _ => return Err(CrashReason::UnknownCall),
             };
             self.vm.set_reg(Reg::A0, result);
