@@ -10,6 +10,7 @@ allow = [
     "MIT",
     "NCSA", # libfuzzer-sys (fuzzing only)
     "Unicode-3.0",
+    "Zlib", # foldhash (a dependency of sqlx)
 ]
 unused-allowed-license = "allow"
 # The crates in this repository are not published.

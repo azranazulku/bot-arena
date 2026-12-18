@@ -10,7 +10,15 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["127.0.0.1:5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -58,7 +66,10 @@ jobs:
         run: |
           if grep --files-with-matches --text "$PWD" bots/build/sniper.elf bots/build/malicious/panic.elf; then exit 1; fi
       - name: Test
-        run: cargo test
+        # Includes the tests that need PostgreSQL.
+        run: cargo test -- --include-ignored
+        env:
+          DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/postgres
 
   web:
     runs-on: ubuntu-latest
