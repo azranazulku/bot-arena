@@ -53,8 +53,9 @@ export class Arena {
       const frame = this.frame();
       const showVision = this.showVision();
       const element = this.canvas().nativeElement;
+      if (size === 0) return;
       const context = element.getContext('2d');
-      if (!context || size === 0) return;
+      if (!context) return;
       // Setting the size also clears the canvas, so only do it when it changes.
       if (element.width !== size) element.width = element.height = size;
       if (walls && frame) drawArena(context, size, { walls, frame, showVision });

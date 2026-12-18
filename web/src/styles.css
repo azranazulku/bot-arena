@@ -58,6 +58,7 @@ select {
 }
 
 button,
+.button,
 select,
 input[type='text'] {
   min-height: 2.4rem;
@@ -67,11 +68,13 @@ input[type='text'] {
   background: var(--background);
 }
 
-button {
+button,
+.button {
   cursor: pointer;
 }
 
-button:hover:not(:disabled) {
+button:hover:not(:disabled),
+.button:hover {
   border-color: var(--muted);
 }
 
@@ -115,6 +118,7 @@ input[aria-invalid='true'] {
 .stage,
 .side {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   min-width: 0;
 }
@@ -137,6 +141,7 @@ input[aria-invalid='true'] {
 
 .panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.9rem;
   padding: 1rem;
   border: 1px solid var(--border);
@@ -146,11 +151,13 @@ input[aria-invalid='true'] {
 
 .field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.3rem;
 }
 
 .row,
 .inline,
+.options,
 .controls,
 .timeline {
   display: flex;
@@ -158,14 +165,23 @@ input[aria-invalid='true'] {
   gap: 0.5rem;
 }
 
-.row > input,
+.row > .field,
 .timeline > input {
   flex: 1;
   min-width: 0;
 }
 
-.controls {
+.row {
+  align-items: end;
+}
+
+.controls,
+.options {
   flex-wrap: wrap;
+}
+
+.options {
+  justify-content: space-between;
 }
 
 .controls .play {
@@ -182,6 +198,126 @@ input[aria-invalid='true'] {
   font-variant-numeric: tabular-nums;
 }
 
+/* The file input covers its label invisibly, so it works with the keyboard as well. */
+.upload {
+  position: relative;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.upload input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.upload:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.badge {
+  display: inline-block;
+  flex: none;
+  width: 0.7em;
+  height: 0.7em;
+  margin-right: 0.4em;
+  border-radius: 2px;
+}
+
+.badge.player-A {
+  background: var(--player-a);
+}
+
+.badge.player-B {
+  background: var(--player-b);
+}
+
+.panel h2 {
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.debug h2 {
+  display: flex;
+  align-items: baseline;
+  white-space: nowrap;
+}
+
+.debug .name {
+  margin-left: 0.4em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.facts dt,
+.muted,
+.log .turn {
+  color: var(--muted);
+}
+
+.facts dt {
+  font-size: 0.85rem;
+}
+
+.facts dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.log {
+  height: 6.5rem;
+  overflow-y: auto;
+  padding: 0.5rem;
+  border-radius: 6px;
+  background: var(--background);
+  font:
+    0.8rem/1.5 ui-monospace,
+    Menlo,
+    Consolas,
+    monospace;
+}
+
+.entry {
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr);
+}
+
+.entry bdi {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 0.2rem 0;
+  text-align: left;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.field select {
+  width: 100%;
+  text-overflow: ellipsis;
+}
+
+tbody th {
+  color: var(--muted);
+}
+
 @media (max-width: 900px) {
   .layout {
     grid-template-columns: minmax(0, 1fr);
@@ -193,5 +329,13 @@ input[aria-invalid='true'] {
 
   .controls .inline {
     margin-left: 0;
+  }
+
+  .controls button {
+    padding: 0.3rem 0.6rem;
+  }
+
+  .controls .play {
+    min-width: 4.2rem;
   }
 }

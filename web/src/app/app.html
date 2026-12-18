@@ -6,18 +6,28 @@
 <main class="layout">
   <section class="stage" aria-label="Match">
     <app-arena [walls]="runner.walls()" [frame]="playback.frame()" [showVision]="showVision()" />
+    @if (error()) {
+      <p class="error" role="alert">The match could not be played: {{ error() }}.</p>
+    }
     <app-playback-controls />
-    <label class="inline">
-      <input type="checkbox" [checked]="showVision()" (change)="setVision($event)" />
-      Show what each tank sees
-    </label>
+    <div class="options">
+      <label class="inline">
+        <input type="checkbox" [checked]="showVision()" (change)="setVision($event)" />
+        Show what each tank sees
+      </label>
+      <button type="button" [disabled]="!runner.replay()" (click)="downloadReplay()">
+        Download replay
+      </button>
+    </div>
   </section>
 
   <div class="side">
-    <form class="panel" aria-label="Match setup" (submit)="run($event)">
-      <label class="field">
-        Seed
-        <span class="row">
+    <form class="panel" aria-label="Match setup" (submit)="submit($event)">
+      <app-bot-picker letter="A" [(bot)]="firstBot" />
+      <app-bot-picker letter="B" [(bot)]="secondBot" />
+      <div class="row">
+        <label class="field">
+          Seed
           <input
             type="text"
             inputmode="numeric"
@@ -27,13 +37,21 @@
             [attr.aria-invalid]="seed() === null"
             (input)="setSeed($event)"
           />
-          <button type="button" (click)="useRandomSeed()">Random seed</button>
-        </span>
-      </label>
+        </label>
+        <button type="button" (click)="useRandomSeed()">Random seed</button>
+      </div>
       @if (seed() === null) {
         <p class="error">Enter a whole number from 0 to 18446744073709551615.</p>
       }
       <button type="submit" class="primary" [disabled]="seed() === null">Run match</button>
     </form>
+
+    @if (match(); as match) {
+      @if (showSummary()) {
+        <app-match-summary [names]="match.names" />
+      }
+      <app-bot-panel [player]="0" [name]="match.names[0]" />
+      <app-bot-panel [player]="1" [name]="match.names[1]" />
+    }
   </div>
 </main>
