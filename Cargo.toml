@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/arena-cli", "crates/arena-engine", "crates/arena-runner", "crates/arena-store", "crates/arena-wasm", "crates/rv-core", "crates/worker"]
+members = ["crates/arena-cli", "crates/arena-engine", "crates/arena-runner", "crates/arena-store", "crates/arena-wasm", "crates/rv-core", "crates/server", "crates/worker"]
 # cargo-fuzz needs nightly and its own dependencies; bots are built for another target.
 exclude = ["bots", "fuzz", "sdk/rust"]
 

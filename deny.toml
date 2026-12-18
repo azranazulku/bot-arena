@@ -7,6 +7,9 @@ yanked = "deny"
 [licenses]
 allow = [
     "Apache-2.0",
+    "BSD-3-Clause", # subtle (a dependency of rustls)
+    "CDLA-Permissive-2.0", # webpki-root-certs (a dependency of rustls)
+    "ISC", # rustls-webpki, aws-lc-rs
     "MIT",
     "NCSA", # libfuzzer-sys (fuzzing only)
     "Unicode-3.0",
