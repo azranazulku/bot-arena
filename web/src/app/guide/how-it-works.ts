@@ -17,10 +17,17 @@ int main(void) {
     }
 }`;
 
-const BUILD = `git clone https://github.com/azranazulku/bot-arena.git
+const BUILD_C = `git clone https://github.com/azranazulku/bot-arena.git
 cd bot-arena
 cp -r sdk/c/template my-bot
 make -C my-bot SDK="$PWD/sdk/c"`;
+
+const BUILD_RUST = `rustup target add riscv32im-unknown-none-elf
+git clone https://github.com/azranazulku/bot-arena.git
+cd bot-arena
+cp -r sdk/rust/template sdk/rust/my-bot
+cd sdk/rust/my-bot
+cargo build --release`;
 
 /** Explains how bots work and how to build one. */
 @Component({
@@ -29,7 +36,8 @@ make -C my-bot SDK="$PWD/sdk/c"`;
 })
 export class HowItWorks {
   protected readonly example = EXAMPLE;
-  protected readonly build = BUILD;
+  protected readonly buildC = BUILD_C;
+  protected readonly buildRust = BUILD_RUST;
   protected readonly calls = [
     { number: 1, name: 'yield(action)', effect: 'Ends the turn with an action' },
     {

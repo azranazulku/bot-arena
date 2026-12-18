@@ -21,7 +21,7 @@ Bot Arena is a programming game platform where bots written by players in C or R
 
 **What the project covers:** A single project brings together processor architecture (the emulator), security (running untrusted code), system design (queue, worker, API) and product (a playable web application).
 
-**Implementation status:** The emulator, the game engine, the C SDK, the built-in bots, the command-line tool and the browser playground exist. The Rust SDK, the server and the parts of the web interface that need it do not exist yet; the sections about them describe the plan. [Changes from the original design](#changes-from-the-original-design) lists where the implementation differs.
+**Implementation status:** The emulator, the game engine, the C and Rust SDKs, the built-in bots, the command-line tool and the browser playground exist. The server and the parts of the web interface that need it do not exist yet; the sections about them describe the plan. [Changes from the original design](#changes-from-the-original-design) lists where the implementation differs.
 
 ## MVP game: Tank Arena
 
@@ -77,7 +77,7 @@ Invalid arguments crash the bot in the same way: an undefined action, a buffer t
 
 Every instruction costs 1 unit of the budget, including `ecall`. `get_state` and `log` cost 1 more unit per 4 bytes copied. Otherwise a bot could make the host copy far more data than its instruction budget suggests.
 
-**Turn state:** `get_state` writes the `TurnState` structure, which has a fixed little-endian layout of 1044 bytes. It contains a version number, the turn, the bot's own tank, the enemy if it is in view, and a 32 × 32 map of the tiles in view. The layout is defined in `sdk/c/arena.h` and `crates/arena-engine/src/turn_state.rs`. Later versions may only append fields, and a bot never receives more bytes than it asks for, so older bots keep working.
+**Turn state:** `get_state` writes the `TurnState` structure, which has a fixed little-endian layout of 1044 bytes. It contains a version number, the turn, the bot's own tank, the enemy if it is in view, and a 32 × 32 map of the tiles in view. The layout is defined in `sdk/c/arena.h`, `sdk/rust/arena-sdk/src/state.rs` and `crates/arena-engine/src/turn_state.rs`. Later versions may only append fields, and a bot never receives more bytes than it asks for, so older bots keep working.
 
 **Memory layout (1 MiB, fixed):**
 
@@ -102,7 +102,9 @@ int main(void) {
 }
 ```
 
-The SDK comes as `arena.h` (C) and, later, `arena-sdk` (Rust); it includes call wrappers, the `TurnState` struct and a ready-made build command.
+The SDK comes as `arena.h` (C) and `arena-sdk` (Rust); both include call wrappers, the `TurnState` struct, startup code and a template. They share one linker script, and a test compares the layout and the constants of the two.
+
+**Rust bots:** `arena-sdk` is a `no_std` library without dependencies. Its calls are safe functions; unsafe code is limited to the `ecall` and `ebreak` instructions and the entry point. A panic logs its file and line and then executes `ebreak`, so the bot counts as crashed. Bots are built with the stable toolchain for `riscv32im-unknown-none-elf`, outside the main workspace because the target differs.
 
 ## Security: threat model and mitigations
 
@@ -163,7 +165,7 @@ bot-arena/
 │   └── worker/         # Process that takes matches from the queue and runs them
 ├── sdk/
 │   ├── c/              # arena.h, startup code, linker script, make rules, template
-│   └── rust/           # arena-sdk crate
+│   └── rust/           # arena-sdk crate, template
 ├── bots/               # Example and built-in bots
 ├── web/                # Angular frontend
 ├── tests/              # riscv-tests integration, end-to-end tests

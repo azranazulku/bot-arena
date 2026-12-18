@@ -2,7 +2,7 @@
 
 The Bot Arena playground, an Angular app that runs matches in the browser. There is no server: the engine is compiled to WebAssembly and runs in a web worker.
 
-You need everything from the [main README](../README.md#setup) and additionally:
+The built-in bots are embedded when the app is built. You need everything from the [main README](../README.md#setup) and additionally:
 
 - [Node.js](https://nodejs.org) 24 or later
 - the WebAssembly target: `rustup target add wasm32-unknown-unknown`

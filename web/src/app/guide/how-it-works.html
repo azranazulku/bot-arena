@@ -22,8 +22,8 @@
   <h3>Calls</h3>
   <p>
     A call is an <code>ecall</code> instruction with the number in <code>a7</code>, the arguments in
-    <code>a0</code> and <code>a1</code>, and the result in <code>a0</code>. In C, the SDK wraps them
-    as functions such as <code>arena_yield</code>.
+    <code>a0</code> and <code>a1</code>, and the result in <code>a0</code>. The SDKs wrap them as
+    functions, such as <code>arena_yield</code> in C and <code>yield_action</code> in Rust.
   </p>
   <table class="calls">
     <thead>
@@ -46,7 +46,7 @@
     </tbody>
   </table>
 
-  <h3>Build your own bot</h3>
+  <h3>Build your own bot in C</h3>
   <ol>
     <li>
       Install clang, LLD and make. On macOS, use <code>brew install llvm lld</code>, because Apple’s
@@ -55,7 +55,7 @@
     </li>
     <li>
       Copy the template and build it:
-      <pre tabindex="0"><code>{{ build }}</code></pre>
+      <pre tabindex="0"><code>{{ buildC }}</code></pre>
     </li>
     <li>Upload <code>my-bot/build/bot.elf</code> above and run a match.</li>
     <li>
@@ -63,7 +63,31 @@
       <pre tabindex="0"><code>{{ example }}</code></pre>
     </li>
   </ol>
+
+  <h3>Build your own bot in Rust</h3>
+  <ol>
+    <li>
+      Install <a href="https://rustup.rs" rel="noopener noreferrer">Rust</a>. You do not need clang
+      or LLD.
+    </li>
+    <li>
+      Add the RISC-V target, copy the template and build it:
+      <pre tabindex="0"><code>{{ buildRust }}</code></pre>
+    </li>
+    <li>
+      Upload <code>target/riscv32im-unknown-none-elf/release/bot</code> above and run a match. The
+      file has no extension.
+    </li>
+    <li>Change <code>src/main.rs</code>, build again and upload the new file.</li>
+  </ol>
   <p>
+    The
+    <a
+      href="https://github.com/azranazulku/bot-arena/blob/main/sdk/rust/README.md"
+      rel="noopener noreferrer"
+      >Rust SDK</a
+    >
+    has the same calls as the C SDK. For C,
     <a
       href="https://github.com/azranazulku/bot-arena/blob/main/sdk/c/arena.h"
       rel="noopener noreferrer"

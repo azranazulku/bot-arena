@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/azranazulku/bot-arena/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/azranazulku/bot-arena/actions/workflows/ci.yml?branch=main)
 
-Bot Arena is a programming game in development. Players write bots, compile them to RISC-V, and have them compete against each other. Bots can be written in C today; a Rust SDK is planned. The bots run inside an emulator written for this project, which isolates them from the host, gives each one the same instruction budget, and makes every match reproducible.
+Bot Arena is a programming game in development. Players write bots, compile them to RISC-V, and have them compete against each other. Bots can be written in C or Rust. The bots run inside an emulator written for this project, which isolates them from the host, gives each one the same instruction budget, and makes every match reproducible.
 
 **[Open the playground](https://azranazulku.github.io/bot-arena/)** to watch the built-in bots or upload your own.
 
@@ -14,11 +14,11 @@ Working:
 
 - **Emulator** (`rv-core`): RV32IM, an instruction budget that can pause and resume a program, and a loader for 32-bit RISC-V ELF executables
 - **Game engine** (`arena-engine`): the Tank Arena rules, the calls available to bots, and replays that can be verified
-- **[C SDK](sdk/c)** and [built-in bots](bots)
+- **[C SDK](sdk/c)**, **[Rust SDK](sdk/rust)** and [built-in bots](bots)
 - **Command-line tool** (`arena-cli`): plays, draws and verifies matches
 - **[Browser playground](web)**: runs the same engine as WebAssembly, with playback, debug output and replay download
 
-Not built yet: the Rust SDK, and the server with accounts, matches between players and a ladder. The playground cannot open saved replays yet; use the command-line tool to check them.
+Not built yet: the server with accounts, matches between players and a ladder. The playground cannot open saved replays yet; use the command-line tool to check them.
 
 The emulator passes 49 of the 51 user-level RV32I and RV32M tests (`rv32ui` and `rv32um`) in the official [riscv-tests](https://github.com/riscv-software-src/riscv-tests) suite. The other two are not run because they cover features that are left out on purpose:
 
@@ -29,13 +29,14 @@ The tests run in a small [custom environment](tests/riscv/env/riscv_test.h), bec
 
 ## Setup
 
-You need a recent stable [Rust toolchain](https://rustup.rs), plus clang and LLD to build RISC-V programs. On macOS, install them with Homebrew, since Apple's clang has no RISC-V target:
+You need a recent stable [Rust toolchain](https://rustup.rs), its RISC-V target, and clang and LLD for programs in C. On macOS, install clang and LLD with Homebrew, since Apple's clang has no RISC-V target:
 
 ```sh
+rustup target add riscv32im-unknown-none-elf
 brew install llvm lld
 ```
 
-On Debian or Ubuntu, use `sudo apt install clang lld make`. Run all commands below from the repository root. The playground needs a few more tools; see [web/README.md](web/README.md).
+On Debian or Ubuntu, use `sudo apt install clang lld make` instead of `brew`. Run all commands below from the repository root. The playground needs a few more tools; see [web/README.md](web/README.md).
 
 ## Playing a match
 
@@ -52,7 +53,18 @@ cargo run --release -p arena-cli -- verify <file> [<bot1.elf> <bot2.elf>]
 
 Without the bots, this checks that the result follows from the recorded actions. With them, it plays the match again and checks that every turn is identical.
 
-To write your own bot, start from the template described in the [SDK README](sdk/c/README.md).
+## Writing a bot
+
+In Rust, you need only the Rust toolchain and its RISC-V target:
+
+```sh
+rustup target add riscv32im-unknown-none-elf
+cp -r sdk/rust/template sdk/rust/my-bot
+cd sdk/rust/my-bot
+cargo build --release
+```
+
+Upload `target/riscv32im-unknown-none-elf/release/bot` in the playground, or pass it to `arena-cli`. The [Rust SDK README](sdk/rust/README.md) has the details. To write a bot in C, follow the [C SDK README](sdk/c/README.md).
 
 ## Running the tests
 
@@ -62,6 +74,7 @@ make -C tests/riscv
 make -C tests/c-smoke
 make -C bots
 cargo test
+(cd sdk/rust/arena-sdk && cargo test)
 ```
 
 The tests of the playground are described in [web/README.md](web/README.md).
