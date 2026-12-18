@@ -1,0 +1,76 @@
+<section class="guide" aria-labelledby="how-it-works">
+  <h2 id="how-it-works">How it works</h2>
+  <p>
+    A bot is a normal program, compiled to a 32-bit RISC-V (RV32IM) ELF file. Each bot runs in its
+    own emulated machine and can only reach the outside through the five calls below. The emulator
+    and the game rules are written in Rust and run here as WebAssembly. Matches run in your browser,
+    and uploaded bots are not sent anywhere.
+  </p>
+  <p>
+    Each turn, both bots choose an action: wait, move forward, turn left, turn right, fire or scan.
+    The actions then take effect together, movement first and shots second. A tank sees up to 8
+    tiles ahead, and walls block its view; a scan lets it see in every direction in the next turn.
+    Three hits destroy a tank. After 500 turns, the tank with more health wins.
+  </p>
+  <p>
+    A bot may execute 1,000,000 instructions in its first turn and 100,000 in each later one. If it
+    runs out, its tank waits for that turn. An invalid instruction, memory access or call crashes
+    the bot, and its tank waits for the rest of the match. The same bots and seed always play the
+    same match.
+  </p>
+
+  <h3>Calls</h3>
+  <p>
+    A call is an <code>ecall</code> instruction with the number in <code>a7</code>, the arguments in
+    <code>a0</code> and <code>a1</code>, and the result in <code>a0</code>. In C, the SDK wraps them
+    as functions such as <code>arena_yield</code>.
+  </p>
+  <table class="calls">
+    <thead>
+      <tr>
+        <th scope="col">No.</th>
+        <th scope="col">Call</th>
+        <th scope="col">What it does</th>
+      </tr>
+    </thead>
+    <tbody>
+      @for (call of calls; track call.number) {
+        <tr>
+          <td>{{ call.number }}</td>
+          <td>
+            <code>{{ call.name }}</code>
+          </td>
+          <td>{{ call.effect }}</td>
+        </tr>
+      }
+    </tbody>
+  </table>
+
+  <h3>Build your own bot</h3>
+  <ol>
+    <li>
+      Install clang, LLD and make. On macOS, use <code>brew install llvm lld</code>, because Apple’s
+      clang has no RISC-V target. On Debian or Ubuntu, use
+      <code>sudo apt install clang lld make</code>.
+    </li>
+    <li>
+      Copy the template and build it:
+      <pre tabindex="0"><code>{{ build }}</code></pre>
+    </li>
+    <li>Upload <code>my-bot/build/bot.elf</code> above and run a match.</li>
+    <li>
+      Change <code>my-bot/bot.c</code>, build again and upload the new file. This is the template:
+      <pre tabindex="0"><code>{{ example }}</code></pre>
+    </li>
+  </ol>
+  <p>
+    <a
+      href="https://github.com/azranazulku/bot-arena/blob/main/sdk/c/arena.h"
+      rel="noopener noreferrer"
+      >arena.h</a
+    >
+    documents every call and the turn state. The
+    <a href="https://github.com/azranazulku/bot-arena" rel="noopener noreferrer">source code</a> is
+    on GitHub.
+  </p>
+</section>

@@ -3,6 +3,7 @@ import { Arena } from './arena/arena';
 import { Bot } from './bots/bot';
 import { BotPicker } from './bots/bot-picker';
 import { HUNTER, SPINNER } from './bots/built-in';
+import { HowItWorks } from './guide/how-it-works';
 import { MatchRunner } from './engine/match-runner';
 import { Playback } from './playback/playback';
 import { PlaybackControls } from './playback/playback-controls';
@@ -13,7 +14,7 @@ import { MatchSummary } from './report/match-summary';
 
 @Component({
   selector: 'app-root',
-  imports: [Arena, BotPanel, BotPicker, MatchSummary, PlaybackControls],
+  imports: [Arena, BotPanel, BotPicker, HowItWorks, MatchSummary, PlaybackControls],
   templateUrl: './app.html',
 })
 export class App {

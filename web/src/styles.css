@@ -318,6 +318,56 @@ tbody th {
   color: var(--muted);
 }
 
+.guide {
+  max-width: 46rem;
+  margin-top: 3rem;
+  padding-top: 2rem;
+  border-top: 1px solid var(--border);
+}
+
+.guide p {
+  margin: 0.75rem 0;
+}
+
+.guide h3 {
+  margin-top: 2rem;
+}
+
+.guide li {
+  margin-bottom: 0.75rem;
+}
+
+.guide a {
+  color: var(--accent);
+}
+
+.guide code {
+  font:
+    0.9em/1.5 ui-monospace,
+    Menlo,
+    Consolas,
+    monospace;
+}
+
+.guide pre {
+  overflow-x: auto;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.calls th,
+.calls td {
+  padding: 0.5rem 1rem 0.5rem 0;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.calls th {
+  color: var(--muted);
+}
+
 @media (max-width: 900px) {
   .layout {
     grid-template-columns: minmax(0, 1fr);
