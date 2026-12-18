@@ -37,6 +37,67 @@ jobs:
       - name: Test
         run: cargo test
 
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install Rust and wasm-bindgen
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup default stable
+          version=$(cargo pkgid wasm-bindgen | sed 's/.*[@#]//')
+          cargo install wasm-bindgen-cli --locked --version "$version"
+      - name: Install clang and lld
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends clang lld
+      - name: Install npm packages
+        run: npm ci
+        working-directory: web
+      - name: Format
+        run: npm run format:check
+        working-directory: web
+      - name: Test
+        run: npm test
+        working-directory: web
+      - name: Build
+        run: npm run build -- --base-href /bot-arena/
+        working-directory: web
+      - name: Compare with the command-line tool
+        run: |
+          cargo build --release --locked -p arena-cli
+          node crates/arena-wasm/tests/compare_with_cli.mjs web/generated/engine target/release/arena-cli
+      - name: Upload the playground
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: web/dist/web/browser
+
+  # Publishes the playground, but only from main and only if the tests pass.
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [check, web]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
   fuzz:
     runs-on: ubuntu-latest
     timeout-minutes: 15
