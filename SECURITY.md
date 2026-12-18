@@ -19,4 +19,11 @@ Bot Arena runs untrusted programs, so these are the most important problems to r
 - **ELF loader bugs:** a malformed file is accepted when it should be rejected, or is loaded incorrectly.
 - **Budget bypass:** a guest program runs more instructions than its fuel allows.
 
-The server and web interface described in the design document do not exist yet, so they are out of scope.
+In the full version (`server`, `worker`, `arena-runner` and the web app), the most important problems are:
+
+- **Missing isolation:** a bot reaches the network, a secret or a stored file, or disturbs other matches or the server.
+- **Login and sessions:** somebody acts as another user, or another website makes changes in a user's name.
+- **Injection:** a bot name, log output or uploaded file runs code in a browser, or changes a database query.
+- **Bypassed limits:** a user uploads or requests more than allowed.
+
+The full version is meant to run on your own computer. There is no public server, and it has not been tested as one.

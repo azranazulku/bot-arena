@@ -21,7 +21,7 @@ Bot Arena is a programming game platform where bots written by players in C or R
 
 **What the project covers:** A single project brings together processor architecture (the emulator), security (running untrusted code), system design (queue, worker, API) and product (a playable web application).
 
-**Implementation status:** The emulator, the game engine, the C and Rust SDKs, the built-in bots, the command-line tool and the browser playground exist. The server and the parts of the web interface that need it do not exist yet; the sections about them describe the plan. [Changes from the original design](#changes-from-the-original-design) lists where the implementation differs.
+**Implementation status:** Everything described here exists except where noted. The playground is public; the server, the ladder and the rest of the full version run locally with Docker Compose and are not deployed anywhere. [Changes from the original design](#changes-from-the-original-design) lists where the implementation differs.
 
 ## MVP game: Tank Arena
 
@@ -53,11 +53,24 @@ The numbers (map size, budget, turn limit) are starting values and will be tuned
 
 ## Architecture
 
-The same Rust engine (highlighted boxes) runs both in the browser as WebAssembly and on the server in a worker with no network access. The result seen in the playground is therefore exactly the same as the match on the server.
+The same Rust engine (highlighted boxes) runs both in the browser as WebAssembly and on the server in a runner with no network access. The result seen in the playground is therefore exactly the same as the match on the server.
 
 *Diagram: The same engine runs in two places: trials in the browser, matches on the server (Bot Arena architecture · 2 sides, 6 components)*
 
-**The life of a match:** The player uploads the ELF; the API checks and stores the file and adds the match to the queue. An idle worker picks up the match, runs the two bots in separate VMs, and writes the result and the replay record to the database. The browser fetches the replay and plays it back with its own engine, which is why the replay record is small (seed + actions + logs; bot hashes are planned).
+**The life of a match:** The player uploads the ELF; the API checks and stores the file, and the bot joins the ladder. A match is added to the queue by the worker (ladder) or by a player (challenge). An idle worker picks it up and sends the two programs to the runner, which plays the match in a new process, each bot in its own VM. The worker checks the answer and writes the result and the replay record to the database. The browser fetches the replay and plays it back with its own engine, which is why the replay record is small (seed + actions + logs).
+
+**Worker and runner:** The original design asked for a worker that writes to the database and also has no network access, which is a contradiction. The two tasks are therefore separate programs in separate containers:
+
+```
+browser ──> server ──> PostgreSQL <── worker ──(Unix socket)──> runner ──> one process per match
+              │                          │
+              └── writes bot files       └── reads bot files
+```
+
+- The **worker** talks to the database and reads the bot files, but never runs a bot. It is only connected to an internal network that has no way to the internet.
+- The **runner** plays matches and has no network at all. It receives two programs and a seed through a Unix socket in a shared volume, and returns the replay. It has no secrets and cannot read the stored files.
+
+The worker does not trust the runner, because the runner is where a successful attack would take place. It limits the size of the answer and the time it waits, and checks that the replay belongs to the requested seed and that the result follows from the recorded actions. A runner under an attacker's control could still invent a valid match between the bots it was given, but nothing beyond that.
 
 ## Bot ABI: how a bot talks to the outside world
 
@@ -112,18 +125,39 @@ Core assumption: **every bot is treated as malicious.** The platform runs code w
 
 | Threat | Example | Mitigation |
 | --- | --- | --- |
-| Infinite loop | Locking up the match with `while(1);` | Instruction counter (fuel); the VM stops when the budget runs out. Second line: a wall-clock timeout in the worker |
+| Infinite loop | Locking up the match with `while(1);` | Instruction counter (fuel); the VM stops when the budget runs out. Second line: a wall-clock timeout in the runner |
 | Memory bomb | Trying to allocate a huge array | Memory is fixed at 1 MiB and does not grow; every access is bounds-checked |
 | Sandbox escape | Exploiting an emulator bug to reach the server | The emulator is safe Rust with `#![forbid(unsafe_code)]`; the only door to the outside is the `ecall` table; continuous fuzzing with cargo-fuzz |
 | Forged pointer | Passing `get_state` an address that points outside memory | Every `ecall` argument is validated: whether address + length is inside the bot's memory, and whether the length exceeds the upper limit |
-| Crashing the emulator | A strange instruction sequence that triggers a panic | No input produces a panic, every error becomes a trap; even so, each match runs in a separate worker process and panics are caught |
+| Crashing the emulator | A strange instruction sequence that triggers a panic | No input produces a panic, every error becomes a trap; even so, each match runs in a separate process, and the end of that process does not affect the others |
 | Malformed ELF | Uploading a file whose segments extend outside memory | Size limit (256 KiB), segments must fit the memory map, a strict parser that rejects everything it does not recognise |
 | Cheating | Reading the opponent's memory, generating randomness from the clock | Each bot has its own VM and memory; there is no clock call, and the match seed is the only source of randomness |
 | XSS | Putting `<script>` in a bot name or in `log` output | All user-supplied text is escaped in the interface; logs are 256 bytes and plain text |
 | Resource exhaustion (DoS) | Uploading hundreds of bots per second | Per-user upload and match limits, a cap on queue depth |
-| Account takeover | Password leak | No passwords are stored: login with GitHub OAuth, session cookie with `HttpOnly` + `SameSite`, CSRF protection |
+| Account takeover | Password leak | No passwords are stored: login with GitHub OAuth, session cookie with `HttpOnly` + `Secure` + `SameSite`, CSRF protection |
 
-**Infrastructure layer:** Worker containers run as a non-root user, with a read-only file system and **without network access**. Even if a bot escapes the cage, it stays inside the container and cannot connect to the outside.
+**Infrastructure layer:** The runner runs as a non-root user, with a read-only file system and **without network access**. Even if a bot escapes the cage, it stays inside the container and cannot connect to the outside.
+
+### Where the mitigations are
+
+| Threat | Where | What is applied |
+| --- | --- | --- |
+| Infinite loop | `rv-core`, `arena-runner` | Fuel; the process of a match is killed after 20 seconds; a limit on its CPU time |
+| Memory bomb | `rv-core`, `arena-runner`, Compose | 1 MiB per bot; 256 MiB of address space per match; 512 MiB for the runner |
+| Sandbox escape | `rv-core`, `arena-runner`, Compose | Safe Rust; a process per match; a container with `network_mode: none`, a read-only file system, no capabilities, `no-new-privileges`, Docker's seccomp profile and no shell |
+| Compromised runner | `worker` | Answers have a maximum size and a deadline, and replays are verified before they are stored |
+| Malformed ELF | `server`, `arena-runner` | 256 KiB limit while the upload is read; the strict loader runs before a file is stored and again before a match |
+| Harmful file names | `arena-store` | Files are named by their SHA-256; no name comes from a user. The hash is checked again when a file is loaded |
+| XSS | `web`, `server` | Text is only shown through Angular's interpolation; a strict Content Security Policy without inline scripts or styles; `nosniff` |
+| CSRF | `server` | Every request that changes something needs both our `Origin` and a token that belongs to the session; `SameSite=Lax`; no CORS |
+| Account takeover | `server`, `arena-store` | OAuth with `state` and PKCE and without scopes; GitHub's token is used once and never stored; the database only has a hash of each session key; sessions last 7 days; the cookie has the prefix `__Host-` |
+| Resource exhaustion | `server`, `arena-store`, Compose | 10 uploads and 20 challenges per hour, 3 active bots per user, at most 200 waiting matches when a challenge is requested; body sizes and request times are limited; CPU, memory and process limits for every container |
+| SQL injection | `arena-store` | Values are always bound as parameters |
+| Stolen database access | Compose | The server and the worker use a role that is not a superuser; the database has no published port |
+
+The end-to-end tests check the configuration of the real containers, run a probe inside the runner that tries to connect and write, and play malicious bots uploaded through the API.
+
+**Known limits:** The containers share the kernel of the host, so a bug in both the emulator and the kernel could still lead out. There is no limit per IP address, only per user. Before a public deployment, the server also needs HTTPS in front of it, backups and monitoring.
 
 **Deliberately left out:** Server-side compilation. Compiling users' source code on the server turns the compiler itself into an attack surface. In the MVP, players compile their bots on their own computers and upload the ELF. If it is added later, compilation will run in a separate, ephemeral, resource-limited container with no network access.
 
@@ -139,20 +173,20 @@ The reasoning behind the choices: the engine needs memory safety, speed and a We
 | Browser engine | WebAssembly (wasm-bindgen) | The same Rust code runs in the browser; the playground and replays need no server |
 | Backend API | Rust + Axum | Same language as the engine, single workspace; types are shared |
 | Database | PostgreSQL | Users, bots, matches and ratings are relational data that benefits from transactions and constraints; it can also serve as the match queue |
-| Match queue | PostgreSQL (`FOR UPDATE SKIP LOCKED`) | Needs no separate queue service, sufficient for the MVP |
+| Match queue | PostgreSQL (`FOR UPDATE SKIP LOCKED`) | Needs no separate queue service, sufficient for the MVP. A match whose worker disappears is tried again after a minute, at most three times |
 | Bot files | On disk, named by SHA-256 | The same bot is not stored twice, contents are immutable; can be moved to S3 later |
-| Frontend | TypeScript + Angular, matches drawn with Canvas | Angular provides routing, forms and an HTTP client in one framework with strong typing; Canvas is sufficient and fast for drawing the arena |
+| Frontend | TypeScript + Angular, matches drawn with Canvas | Angular gives the interface a clear component structure with strong typing; Canvas is sufficient and fast for drawing the arena |
 | Login | GitHub OAuth | The target audience is already on GitHub; no need to store passwords |
 | Bot compilation (player side) | clang or rustc, target `riscv32im` | Ready-made tools, a single command in the SDK |
 | Testing | cargo test, riscv-tests, cargo-fuzz | Evidence of correctness + security |
 | Packaging and CI | Docker Compose, GitHub Actions | Tests, lint and a short fuzz run on every push |
-| Deployment | MVP: GitHub Pages (playground only); full version: Docker on a single server, then AWS | The playground is fully static, so it can be hosted for free |
+| Deployment | MVP: GitHub Pages (playground only); full version: Docker Compose locally, later possibly a server | The playground is fully static, so it can be hosted for free |
 
 **Instruction set:** RV32IM (32-bit base instructions + multiplication/division). There is no floating point (F); this both simplifies the emulator and makes it easier to get exactly the same result across platforms (determinism).
 
 ## Repository structure
 
-A single Cargo workspace, with each layer in its own crate. The emulator depends on nothing, the game engine depends only on the emulator, and the server depends on both. This makes `rv-core` a library that can also be used on its own.
+A single Cargo workspace, with each layer in its own crate. The emulator depends on nothing, and the game engine depends only on the emulator. The crates that run bots know neither the database nor the network. This makes `rv-core` a library that can also be used on its own.
 
 ```
 bot-arena/
@@ -161,8 +195,10 @@ bot-arena/
 │   ├── arena-engine/   # Game rules, turn loop, ecall table, replay
 │   ├── arena-cli/      # Running matches from the command line (for development)
 │   ├── arena-wasm/     # Browser bindings for the engine
+│   ├── arena-runner/   # Plays matches in separate processes, without a network
+│   ├── arena-store/    # Database and bot files: users, queue, Elo, migrations
 │   ├── server/         # Axum API: login, bot upload, ladder
-│   └── worker/         # Process that takes matches from the queue and runs them
+│   └── worker/         # Takes matches from the queue and has the runner play them
 ├── sdk/
 │   ├── c/              # arena.h, startup code, linker script, make rules, template
 │   └── rust/           # arena-sdk crate, template
@@ -170,11 +206,20 @@ bot-arena/
 ├── web/                # Angular frontend
 ├── tests/              # riscv-tests integration, end-to-end tests
 ├── fuzz/               # cargo-fuzz targets
-├── docker-compose.yml
+├── Dockerfile          # Images of the server, the worker and the runner
+├── compose.yaml        # The full version on one computer
 └── README.md
 ```
 
 The README will be in English so that it is accessible to an international audience, with an example match as a GIF, the playground link, the architecture diagram and test badges at the top.
+
+## Ladder
+
+Every bot starts with a rating of 1200, and ratings follow the Elo system with K = 32. A rating belongs to a bot, not to a user: a new upload is a new bot and starts again, because a changed program can be much better or worse.
+
+The worker schedules ladder matches by itself. A new bot plays its first 30 matches as fast as possible, later ones every 10 minutes. Opponents with a similar rating are more likely, but every pair is possible, except two bots of the same user: otherwise a user could lose on purpose with one bot to raise another. Matches that a user requests do not change ratings for the same reason.
+
+Replays are deleted after 30 days; results and ratings stay.
 
 ## Roadmap
 
@@ -187,7 +232,8 @@ The first four stages need no server and end with a shareable playground link; e
 ## Changes from the original design
 
 - **Extra cost of calls:** The original design charged 1 unit for every `ecall`. `get_state` and `log` now also cost fuel in proportion to the data copied.
-- **No bot hashes in replays yet:** A replay stores the seed, the actions, the logs and the result. Hashing the bots is left for the server stage, which also names bot files by hash. Until then, a replay can be checked in two ways: the recorded actions must lead to the recorded result, and, if both bot files are available, playing the match again must give identical turns. The first check alone does not prove which bots played.
-- **The playground does not open replays yet:** It plays matches and saves their replays, but a saved replay can only be checked with the command-line tool.
+- **No bot hashes in replays:** A replay stores the seed, the actions, the logs and the result. On the server, the database knows the SHA-256 hash of both bots of every match, so the file itself does not repeat them. A replay file can be checked in two ways: the recorded actions must lead to the recorded result, and, if both bot files are available, playing the match again must give identical turns. The first check alone does not prove which bots played.
+- **The playground does not open replay files:** The web app plays the replays of matches on the server. A file saved from the playground can be checked with the command-line tool. Replays do not contain how much fuel was left, so the app cannot show it for them.
+- **A separate runner:** The worker was split into a part with database access and a part that runs bots; see [Architecture](#architecture).
 - **Time limit in the playground:** A match runs in a web worker that the page stops after 60 seconds. This only protects the page; the result of a match never depends on time.
 - **Differential testing is not done yet:** The emulator passes the supported `riscv-tests`, and CI fuzzes it, but the results are not compared with a reference emulator.

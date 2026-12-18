@@ -17,8 +17,9 @@ Working:
 - **[C SDK](sdk/c)**, **[Rust SDK](sdk/rust)** and [built-in bots](bots)
 - **Command-line tool** (`arena-cli`): plays, draws and verifies matches
 - **[Browser playground](web)**: runs the same engine as WebAssembly, with playback, debug output and replay download
+- **Full version** (`server`, `worker`, `arena-runner`): login with GitHub, bot uploads, automatic ladder matches with Elo ratings, challenges, and replays in the browser
 
-Not built yet: the server with accounts, matches between players and a ladder. The playground cannot open saved replays yet; use the command-line tool to check them.
+The full version runs on your own computer with Docker Compose; there is no public server. The public playground is a static page and needs none.
 
 The emulator passes 49 of the 51 user-level RV32I and RV32M tests (`rv32ui` and `rv32um`) in the official [riscv-tests](https://github.com/riscv-software-src/riscv-tests) suite. The other two are not run because they cover features that are left out on purpose:
 
@@ -53,6 +54,35 @@ cargo run --release -p arena-cli -- verify <file> [<bot1.elf> <bot2.elf>]
 
 Without the bots, this checks that the result follows from the recorded actions. With them, it plays the match again and checks that every turn is identical.
 
+## Running the full version locally
+
+You need [Docker](https://docs.docker.com/get-started/get-docker/) with Compose; everything else is built in containers. The first build takes several minutes.
+
+1. Create a GitHub OAuth app: on GitHub, open **Settings → Developer settings → OAuth Apps → New OAuth app** and enter
+   - Application name: any name
+   - Homepage URL: `http://localhost:8080`
+   - Authorization callback URL: `http://localhost:8080/api/auth/callback`
+
+   Then choose **Generate a new client secret**. The app requests no permissions, so it can only read public profiles.
+2. Copy the settings and fill in `.env`. Git ignores this file.
+
+   ```sh
+   cp .env.example .env
+   ```
+
+   The two database passwords can be anything from `openssl rand -hex 32`.
+3. Start everything:
+
+   ```sh
+   docker compose up --build --detach --wait
+   ```
+
+Open <http://localhost:8080> in Chrome or Firefox. Safari may not accept the login cookie on `http://localhost`. Only your own computer can connect. The built-in bots start to play each other right away; upload your own under **My bots**.
+
+`docker compose logs` shows what happens, and `docker compose down` stops everything. With `--volumes` it also deletes the database and all uploaded bots.
+
+Without the two GitHub settings everything works except login. The ladder, the matches and their replays are public.
+
 ## Writing a bot
 
 In Rust, you need only the Rust toolchain and its RISC-V target:
@@ -77,6 +107,20 @@ cargo test
 (cd sdk/rust/arena-sdk && cargo test)
 ```
 
+The tests of the database, the worker and the HTTP API need PostgreSQL and are skipped by default. Each test uses its own temporary database:
+
+```sh
+docker run --rm --detach --name bot-arena-test --env POSTGRES_PASSWORD=test --publish 127.0.0.1:5433:5432 postgres:18-alpine
+DATABASE_URL=postgres://postgres:test@127.0.0.1:5433/postgres cargo test -- --include-ignored
+docker stop bot-arena-test
+```
+
+The end-to-end tests start the full version in its real containers, upload malicious bots and check that nothing is disturbed. They need Docker and Node.js, and use their own port and data:
+
+```sh
+node tests/e2e/run.mjs --build
+```
+
 The tests of the playground are described in [web/README.md](web/README.md).
 
 ## Security
@@ -85,11 +129,13 @@ Bots are treated as untrusted code. `rv-core` and `arena-engine` contain no unsa
 
 In the playground, matches run in a web worker that is stopped after 60 seconds. Bot names and log output are shown as plain text.
 
+In the full version, bots only run in a container without network access, secrets or stored files, and each match has its own process with limited time and memory. [docs/DESIGN.md](docs/DESIGN.md#where-the-mitigations-are) lists every mitigation and where it is applied.
+
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## Design
 
-[docs/DESIGN.md](docs/DESIGN.md) describes the game, the planned architecture and the security model, and lists where the implementation differs.
+[docs/DESIGN.md](docs/DESIGN.md) describes the game, the architecture and the security model, and lists where the implementation differs.
 
 ## License
 
