@@ -1,0 +1,6 @@
+[build]
+target = "riscv32im-unknown-none-elf"
+
+# The linker script comes with the SDK and places the bot in guest memory.
+[target.riscv32im-unknown-none-elf]
+rustflags = ["-C", "link-arg=-Tlink.ld"]

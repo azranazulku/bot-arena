@@ -1,0 +1,18 @@
+[package]
+name = "bot"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# Change this path if you move the bot somewhere else.
+arena-sdk = { path = "../arena-sdk" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+strip = true
+
+# Keeps the bot independent of the workspace in the directories above it.
+[workspace]
