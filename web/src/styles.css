@@ -49,3 +49,149 @@ h1 {
 .page-header p {
   color: var(--muted);
 }
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button,
+select,
+input[type='text'] {
+  min-height: 2.4rem;
+  padding: 0.3rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background);
+}
+
+button {
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  border-color: var(--muted);
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #10201a;
+  font-weight: 600;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+input[type='checkbox'],
+input[type='range'] {
+  accent-color: var(--accent);
+}
+
+input[aria-invalid='true'] {
+  border-color: var(--error);
+}
+
+.error {
+  color: var(--error);
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 24rem;
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.stage,
+.side {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+/* Keep the arena and its controls on one screen where possible. */
+.stage {
+  width: 100%;
+  max-width: calc(100vh - 16rem);
+  min-width: min(100%, 22rem);
+}
+
+.arena {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.panel {
+  display: grid;
+  gap: 0.9rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.field {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.row,
+.inline,
+.controls,
+.timeline {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.row > input,
+.timeline > input {
+  flex: 1;
+  min-width: 0;
+}
+
+.controls {
+  flex-wrap: wrap;
+}
+
+.controls .play {
+  min-width: 5rem;
+}
+
+.controls .inline {
+  margin-left: auto;
+}
+
+.timeline output {
+  min-width: 8.5rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 900px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stage {
+    max-width: none;
+  }
+
+  .controls .inline {
+    margin-left: 0;
+  }
+}

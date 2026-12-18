@@ -2,3 +2,38 @@
   <h1>Bot Arena</h1>
   <p>Two bots, one arena. Each bot is a RISC-V program running in an emulator in your browser.</p>
 </header>
+
+<main class="layout">
+  <section class="stage" aria-label="Match">
+    <app-arena [walls]="runner.walls()" [frame]="playback.frame()" [showVision]="showVision()" />
+    <app-playback-controls />
+    <label class="inline">
+      <input type="checkbox" [checked]="showVision()" (change)="setVision($event)" />
+      Show what each tank sees
+    </label>
+  </section>
+
+  <div class="side">
+    <form class="panel" aria-label="Match setup" (submit)="run($event)">
+      <label class="field">
+        Seed
+        <span class="row">
+          <input
+            type="text"
+            inputmode="numeric"
+            autocomplete="off"
+            maxlength="20"
+            [value]="seedText()"
+            [attr.aria-invalid]="seed() === null"
+            (input)="setSeed($event)"
+          />
+          <button type="button" (click)="useRandomSeed()">Random seed</button>
+        </span>
+      </label>
+      @if (seed() === null) {
+        <p class="error">Enter a whole number from 0 to 18446744073709551615.</p>
+      }
+      <button type="submit" class="primary" [disabled]="seed() === null">Run match</button>
+    </form>
+  </div>
+</main>
