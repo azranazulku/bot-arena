@@ -3,8 +3,8 @@
 use std::env;
 use std::error::Error;
 
-use arena_store::Store;
-use server::{App, GitHub, parse_origin, router};
+use arena_store::{BotFiles, Limits, Store};
+use server::{App, GitHub, add_built_in_bots, parse_origin, router};
 use tokio::net::TcpListener;
 
 #[tokio::main]
@@ -12,6 +12,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
     tracing_subscriber::fmt().init();
     let store = Store::connect(&variable("DATABASE_URL")?).await?;
     store.migrate().await?;
+    let files = BotFiles::new(variable("BOTS_DIR")?);
+    add_built_in_bots(&store, &files, variable("BUILT_IN_BOTS_DIR")?.as_ref()).await?;
 
     let client_id = env::var("GITHUB_CLIENT_ID").unwrap_or_default();
     let client_secret = env::var("GITHUB_CLIENT_SECRET").unwrap_or_default();
@@ -23,6 +25,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
     };
     let app = App {
         store,
+        files,
+        limits: Limits::default(),
         github,
         origin: parse_origin(&variable("PUBLIC_URL")?)?,
         web_dir: variable("WEB_DIR")?.into(),

@@ -1,8 +1,10 @@
 //! Starts the server with its own database and a stand-in for GitHub.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
+use std::{env, fs};
 
-use arena_store::{Store, hash};
+use arena_store::{BotFiles, Limits, Store, hash};
 use axum::extract::Form;
 use axum::http::{HeaderMap, Method};
 use axum::routing::{get, post};
@@ -15,8 +17,18 @@ use server::{App, GitHub, router};
 use sqlx::PgPool;
 use tokio::net::TcpListener;
 
+/// Small limits, so that tests reach them quickly.
+pub const LIMITS: Limits = Limits {
+    active_bots: 2,
+    uploads_per_hour: 3,
+    requests_per_hour: 2,
+    queue_length: 200,
+};
+
 pub struct Server {
     pub address: String,
+    pub store: Store,
+    pub bots_dir: PathBuf,
     client: Client,
 }
 
@@ -68,8 +80,16 @@ impl Server {
         let github = listen(fake_github()).await;
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = format!("http://localhost:{}", listener.local_addr().unwrap().port());
+        let store = Store::new(pool);
+        // The port is different for every running test.
+        let bots_dir =
+            env::temp_dir().join(format!("arena-server-{}", address.replace([':', '/'], "")));
+        let _ = fs::remove_dir_all(&bots_dir);
+        fs::create_dir_all(&bots_dir).unwrap();
         let app = App {
-            store: Store::new(pool),
+            store: store.clone(),
+            files: BotFiles::new(&bots_dir),
+            limits: LIMITS,
             github: Some(
                 GitHub::with_addresses(
                     "test-id".into(),
@@ -87,7 +107,12 @@ impl Server {
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .unwrap();
-        Self { address, client }
+        Self {
+            address,
+            store,
+            bots_dir,
+            client,
+        }
     }
 
     pub fn request(&self, method: Method, path: &str) -> RequestBuilder {
@@ -134,6 +159,12 @@ impl Server {
         let me: Value = browser.get("/api/me").await.json().await.unwrap();
         browser.token = me["csrfToken"].as_str().unwrap().to_owned();
         browser
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.bots_dir);
     }
 }
 

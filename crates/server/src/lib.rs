@@ -3,24 +3,28 @@
 //! the web app, so both have the same origin and no other site needs access.
 
 mod auth;
+mod bots;
+mod built_in;
 mod error;
 mod github;
 mod headers;
+mod matches;
 
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use arena_store::Store;
+use arena_store::{BotFiles, Limits, Store};
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::StatusCode;
 use axum::middleware;
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use serde_json::{Value, json};
 use tower_http::services::ServeDir;
 use tower_http::timeout::TimeoutLayer;
 
+pub use built_in::add_built_in_bots;
 pub use error::ApiError;
 pub use github::GitHub;
 
@@ -30,6 +34,9 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub struct App {
     pub store: Store,
+    /// Where the programs of the bots are stored.
+    pub files: BotFiles,
+    pub limits: Limits,
     /// `None` if no GitHub application is configured. Then nobody can log in.
     pub github: Option<GitHub>,
     /// Where browsers find this server, such as `http://localhost:8080`.
@@ -68,6 +75,17 @@ pub fn router(app: App) -> Router {
         .route("/auth/login", get(auth::login))
         .route("/auth/callback", get(auth::callback))
         .route("/auth/logout", post(auth::logout))
+        .route(
+            "/bots",
+            get(bots::mine)
+                .post(bots::upload)
+                .layer(DefaultBodyLimit::max(bots::MAX_PROGRAM)),
+        )
+        .route("/bots/{id}", delete(bots::retire))
+        .route("/ladder", get(bots::ladder))
+        .route("/matches", get(matches::list).post(matches::request))
+        .route("/matches/{id}", get(matches::single))
+        .route("/matches/{id}/replay", get(matches::replay))
         .fallback(async || ApiError::not_found())
         .method_not_allowed_fallback(async || {
             ApiError::new(StatusCode::METHOD_NOT_ALLOWED, "method not allowed")

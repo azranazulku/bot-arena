@@ -1,6 +1,6 @@
 use std::fmt;
 
-use sqlx::FromRow;
+use sqlx::{FromRow, PgConnection};
 
 use crate::{Error, Limits, Sha256Hash, Store};
 
@@ -73,7 +73,35 @@ macro_rules! select_bots {
     };
 }
 
+/// Fails if the user cannot add another bot now.
+async fn check_limits(
+    connection: &mut PgConnection,
+    user: i64,
+    limits: &Limits,
+) -> Result<(), AddBotError> {
+    let (active, recent): (i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE active),
+                count(*) FILTER (WHERE created_at > now() - interval '1 hour')
+         FROM bots WHERE user_id = $1",
+    )
+    .bind(user)
+    .fetch_one(connection)
+    .await?;
+    if recent >= limits.uploads_per_hour {
+        Err(AddBotError::TooManyUploads)
+    } else if active >= limits.active_bots {
+        Err(AddBotError::TooManyActiveBots)
+    } else {
+        Ok(())
+    }
+}
+
 impl Store {
+    /// Tells early whether [`Store::add_bot`] would reject the user's next bot.
+    pub async fn check_upload(&self, user: i64, limits: &Limits) -> Result<(), AddBotError> {
+        check_limits(&mut *self.pool.acquire().await?, user, limits).await
+    }
+
     /// Adds a bot to the ladder, if the user's limits allow it.
     pub async fn add_bot(
         &self,
@@ -87,20 +115,7 @@ impl Store {
             .bind(user)
             .fetch_one(&mut *transaction)
             .await?;
-        let (active, recent): (i64, i64) = sqlx::query_as(
-            "SELECT count(*) FILTER (WHERE active),
-                    count(*) FILTER (WHERE created_at > now() - interval '1 hour')
-             FROM bots WHERE user_id = $1",
-        )
-        .bind(user)
-        .fetch_one(&mut *transaction)
-        .await?;
-        if recent >= limits.uploads_per_hour {
-            return Err(AddBotError::TooManyUploads);
-        }
-        if active >= limits.active_bots {
-            return Err(AddBotError::TooManyActiveBots);
-        }
+        check_limits(&mut transaction, user, limits).await?;
         let id: i64 = sqlx::query_scalar(
             "INSERT INTO bots (user_id, name, sha256, size) VALUES ($1, $2, $3, $4) RETURNING id",
         )
