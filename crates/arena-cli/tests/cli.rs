@@ -109,6 +109,6 @@ fn mistakes_are_explained() {
     assert_fails(&["run", &spinner], 2, "exactly two bots");
     assert_fails(&["run", &spinner, "missing.elf"], 1, "missing.elf");
     let not_elf = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
-    assert_fails(&["run", &spinner, not_elf], 1, "BadMagic");
+    assert_fails(&["run", &spinner, not_elf], 1, "not an ELF file");
     assert_fails(&["verify", &spinner], 1, "not a replay file");
 }

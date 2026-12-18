@@ -1,5 +1,7 @@
 //! A strict loader for 32-bit little-endian RISC-V executables.
 
+use std::fmt;
+
 use crate::{Cpu, Memory, Reg};
 
 /// Largest accepted file size in bytes (256 KiB).
@@ -64,6 +66,31 @@ pub enum ElfError {
     /// The entry point is misaligned or outside every executable segment.
     BadEntryPoint,
 }
+
+impl fmt::Display for ElfError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::TooLarge => "the file is larger than 256 KiB",
+            Self::Truncated => "the file is truncated",
+            Self::BadMagic => "not an ELF file",
+            Self::UnsupportedClass => "not a 32-bit ELF file",
+            Self::UnsupportedByteOrder => "not a little-endian ELF file",
+            Self::UnsupportedVersion => "unknown ELF version",
+            Self::UnsupportedOsAbi => "built for a specific operating system",
+            Self::NotExecutable => "not a statically linked executable",
+            Self::UnsupportedMachine => "not built for RISC-V",
+            Self::UnsupportedFlags => "needs more than RV32IM, such as compressed instructions",
+            Self::BadHeaderSize => "a header has an unexpected size",
+            Self::UnsupportedSegment => "contains an unsupported segment, such as dynamic linking",
+            Self::BadSegmentSize => "a segment is larger in the file than in memory",
+            Self::SegmentOutOfRange => "a segment does not fit in the bot's memory",
+            Self::OverlappingSegments => "segments overlap or are out of order",
+            Self::BadEntryPoint => "the entry point is not valid code",
+        })
+    }
+}
+
+impl std::error::Error for ElfError {}
 
 /// Validates `file` and loads it into fresh memory.
 ///

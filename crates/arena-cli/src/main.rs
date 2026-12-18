@@ -92,7 +92,7 @@ fn verify(options: &VerifyOptions) -> Result<(), Box<dyn Error>> {
 fn load_bot(path: &Path) -> Result<Vm, String> {
     let shown = path.display();
     let file = fs::read(path).map_err(|error| format!("cannot read {shown}: {error}"))?;
-    Vm::from_elf(&file).map_err(|error| format!("cannot load {shown}: {error:?}"))
+    Vm::from_elf(&file).map_err(|error| format!("cannot load {shown}: {error}"))
 }
 
 fn name_of(path: &Path) -> String {
@@ -135,7 +135,7 @@ fn print_summary(out: &mut impl Write, replay: &Replay, names: &[String; 2]) -> 
             count(Action::Wait),
         )?;
         if let Some(crash) = replay.result.crashes[player] {
-            write!(out, ", crashed in turn {}: {:?}", crash.turn, crash.reason)?;
+            write!(out, ", crashed in turn {}: {}", crash.turn, crash.reason)?;
         }
         writeln!(out)?;
     }

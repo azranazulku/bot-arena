@@ -11,6 +11,8 @@
 //! | 4 | `log(ptr, len)` | bytes accepted: less than `len` once the turn's limit is reached |
 //! | 5 | `fuel_left()` | the remaining budget of this turn |
 
+use std::fmt;
+
 use rv_core::{Reg, RunOutcome, Trap, Vm};
 
 use crate::rng::Rng;
@@ -46,6 +48,20 @@ pub enum CrashReason {
     Breakpoint,
     UnknownCall,
     InvalidArgument,
+}
+
+impl fmt::Display for CrashReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::IllegalInstruction => "illegal instruction",
+            Self::MemoryFault => "memory access out of range",
+            Self::MisalignedAccess => "misaligned memory access",
+            Self::MisalignedFetch => "jump to a misaligned address",
+            Self::Breakpoint => "breakpoint (EBREAK)",
+            Self::UnknownCall => "undefined call number",
+            Self::InvalidArgument => "invalid call argument",
+        })
+    }
 }
 
 impl From<Trap> for CrashReason {
