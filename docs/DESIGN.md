@@ -70,7 +70,7 @@ browser ──> server ──> PostgreSQL <── worker ──(Unix socket)─�
 - The **worker** talks to the database and reads the bot files, but never runs a bot. It is only connected to an internal network that has no way to the internet.
 - The **runner** plays matches and has no network at all. It receives two programs and a seed through a Unix socket in a shared volume, and returns the replay. It has no secrets and cannot read the stored files.
 
-The worker does not trust the runner, because the runner is where a successful attack would take place. It limits the size of the answer and the time it waits, and checks that the replay belongs to the requested seed and that the result follows from the recorded actions. A runner under an attacker's control could still invent a valid match between the bots it was given, but nothing beyond that.
+The worker does not trust the runner, because the runner is where a successful attack would take place. It limits the size of the answer and the time it waits, and checks that the replay belongs to the requested seed and that the result follows from the recorded actions. A runner under an attacker's control could still invent valid matches between the bots it was given, and hide the programs of these bots in the public logs of a replay. Because the processes of all matches run as the same user as the runner, an attack in one match could also reach later ones; see [SECURITY.md](../SECURITY.md#known-risks).
 
 ## Bot ABI: how a bot talks to the outside world
 
@@ -145,7 +145,7 @@ Core assumption: **every bot is treated as malicious.** The platform runs code w
 | Infinite loop | `rv-core`, `arena-runner` | Fuel; the process of a match is killed after 20 seconds; a limit on its CPU time |
 | Memory bomb | `rv-core`, `arena-runner`, Compose | 1 MiB per bot; 256 MiB of address space per match; 512 MiB for the runner |
 | Sandbox escape | `rv-core`, `arena-runner`, Compose | Safe Rust; a process per match; a container with `network_mode: none`, a read-only file system, no capabilities, `no-new-privileges`, Docker's seccomp profile and no shell |
-| Compromised runner | `worker` | Answers have a maximum size and a deadline, and replays are verified before they are stored |
+| Compromised runner | `worker`, `arena-runner` | Answers have a maximum size and a deadline, and replays are verified before they are stored; text from a match process is shortened and cleaned before it is logged |
 | Malformed ELF | `server`, `arena-runner` | 256 KiB limit while the upload is read; the strict loader runs before a file is stored and again before a match |
 | Harmful file names | `arena-store` | Files are named by their SHA-256; no name comes from a user. The hash is checked again when a file is loaded |
 | XSS | `web`, `server` | Text is only shown through Angular's interpolation; a strict Content Security Policy without inline scripts or styles; `nosniff` |

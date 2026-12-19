@@ -2,8 +2,9 @@
 //! Build the bots first with `make -C bots`.
 
 use std::path::PathBuf;
+use std::process::Command;
 use std::time::{Duration, Instant};
-use std::{fs, io, thread};
+use std::{env, fs, io, thread};
 
 use arena_engine::{CrashReason, Outcome, Player, Replay, play};
 use arena_runner::client;
@@ -131,6 +132,35 @@ fn crashing_or_lying_process_is_only_a_failed_match() {
             assert!(reason.contains("without a result"), "{name}: {reason}");
         }
     }
+}
+
+#[test]
+fn process_cannot_flood_or_forge_the_log() {
+    // The runner logs to the error output of its process. To see it, this test starts itself
+    // again and acts as the runner there.
+    const NAME: &str = "process_cannot_flood_or_forge_the_log";
+    if env::var_os(NAME).is_some() {
+        let script = r"printf '\033[2Jfirst\nmatch failed: forged\n' >&2
+            head -c 5000000 /dev/zero | tr '\0' x >&2
+            printf '\1\5\0\0\0a\nb\033c'";
+        let socket = start("log", "/bin/sh", &["-c", script], TIMEOUT);
+        let request = request(1, "hunter", "hunter");
+        let reason = failure(client::play(&socket, &request, TIMEOUT));
+        assert_eq!(reason, "a\u{FFFD}b\u{FFFD}c");
+        return;
+    }
+    let runner = Command::new(env::current_exe().unwrap())
+        .args(["--exact", NAME, "--nocapture"])
+        .env(NAME, "1")
+        .output()
+        .unwrap();
+    let log = String::from_utf8(runner.stderr).unwrap();
+    assert!(runner.status.success(), "{log:.1000}");
+    assert!(log.len() < 10_000, "{} bytes", log.len());
+    assert!(!log.contains('\x1B'));
+    let line = log.lines().find(|line| line.contains("first")).unwrap();
+    assert!(line.starts_with("output of a match process: "), "{line}");
+    assert!(line.contains("forged"), "{line}");
 }
 
 #[test]

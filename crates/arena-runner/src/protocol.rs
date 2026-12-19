@@ -51,7 +51,10 @@ impl Response {
     pub fn write(&self, out: &mut impl Write) -> io::Result<()> {
         let (kind, block) = match self {
             Self::Played(replay) => (0, replay.as_slice()),
-            Self::Failed(reason) => (1, reason.as_bytes()),
+            Self::Failed(reason) => {
+                let reason = reason.as_bytes();
+                (1, reason.get(..MAX_REASON).unwrap_or(reason))
+            }
         };
         out.write_all(&[kind])?;
         write_block(out, block)?;
@@ -65,11 +68,22 @@ impl Response {
             [0] => Ok(Self::Played(read_block(input, MAX_REPLAY)?)),
             [1] => {
                 let reason = read_block(input, MAX_REASON)?;
-                Ok(Self::Failed(String::from_utf8_lossy(&reason).into_owned()))
+                Ok(Self::Failed(single_line(&reason)))
             }
             _ => Err(invalid("unknown kind of response")),
         }
     }
+}
+
+/// Turns untrusted bytes into text for a log. Characters that could start a new line, control
+/// a terminal or disguise other text are replaced.
+pub(crate) fn single_line(text: &[u8]) -> String {
+    let is_unsafe = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}' | '\u{FEFF}')
+    };
+    String::from_utf8_lossy(text).replace(is_unsafe, "\u{FFFD}")
 }
 
 fn write_block(out: &mut impl Write, data: &[u8]) -> io::Result<()> {
@@ -115,6 +129,20 @@ mod tests {
             response.write(&mut bytes).unwrap();
             assert_eq!(Response::read(&mut bytes.as_slice()).unwrap(), response);
         }
+    }
+
+    #[test]
+    fn reasons_are_short_and_harmless() {
+        let mut bytes = Vec::new();
+        let reason = format!("a\n\x1B[2J\r\u{202E}ö{}", "x".repeat(5000));
+        Response::Failed(reason).write(&mut bytes).unwrap();
+        let Response::Failed(reason) = Response::read(&mut bytes.as_slice()).unwrap() else {
+            panic!("the kind of the response has changed");
+        };
+        assert!(reason.starts_with("a\u{FFFD}\u{FFFD}[2J\u{FFFD}\u{FFFD}öxxx"));
+        assert!(reason.chars().count() <= MAX_REASON);
+        // Text that is cut in the middle of a character is still text.
+        assert_eq!(single_line("xö".as_bytes().get(..2).unwrap()), "x\u{FFFD}");
     }
 
     #[test]

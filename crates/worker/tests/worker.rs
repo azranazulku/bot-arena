@@ -143,7 +143,7 @@ async fn answers_of_a_hacked_runner_are_not_stored(pool: PgPool) {
                 };
             })
         }),
-        ("\\u{1b}[2J", |_| Response::Failed("\x1b[2J".into())),
+        ("\u{FFFD}[2J", |_| Response::Failed("\x1b[2J".into())),
     ];
     for (expected, respond) in responses {
         let worker = worker(&pool, respond);

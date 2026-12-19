@@ -11,12 +11,15 @@ use std::thread;
 use std::time::Duration;
 
 use crate::client::Deadline;
-use crate::protocol::{MAX_REPLAY, Request, Response};
+use crate::protocol::{MAX_REPLAY, Request, Response, single_line};
 
 /// How long a match may take. The instruction budget normally ends it much sooner.
 pub const MATCH_TIMEOUT: Duration = Duration::from_secs(20);
 /// How long sending a match or its result may take.
 const TRANSFER_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How much of a match process's error output is logged. It normally writes nothing.
+const MAX_ERROR_OUTPUT: u64 = 2048;
 
 /// How to start the process for a match.
 #[derive(Debug, Clone)]
@@ -81,11 +84,24 @@ fn play(request: Request, config: &Config) -> io::Result<Response> {
         .env_clear()
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
+        // Not inherited, because a hacked process could flood the log or forge its lines.
+        .stderr(Stdio::piped())
         .spawn()?;
+    let errors = process
+        .stderr
+        .take()
+        .map(|errors| read_in_thread(errors, MAX_ERROR_OUTPUT));
     let output = wait_for_output(&mut process, request, config.timeout);
     // It has nothing left to do, even if it is still running.
     let _ = process.kill();
     process.wait()?;
+    // The output has ended with the process, unless that has left another one behind.
+    let errors = errors.and_then(|errors| errors.recv_timeout(Duration::from_secs(1)).ok());
+    if let Some(Ok(errors)) = errors
+        && !errors.is_empty()
+    {
+        eprintln!("output of a match process: {}", single_line(&errors));
+    }
     let output = output?;
     Response::read(&mut output.as_slice())
         .map_err(|_| io::Error::other("the match process stopped without a result"))
@@ -105,17 +121,26 @@ fn wait_for_output(
         // If this fails, there will be no result either.
         let _ = request.write(&mut input);
     });
-    let (sender, receiver) = mpsc::channel();
-    thread::spawn(move || {
-        let mut bytes = Vec::new();
-        // The rest of the limit is for the header of the response.
-        let result = output.take(MAX_REPLAY as u64 + 16).read_to_end(&mut bytes);
-        let _ = sender.send(result.map(|_| bytes));
-    });
+    // The rest of the limit is for the header of the response.
+    let receiver = read_in_thread(output, MAX_REPLAY as u64 + 16);
     receiver.recv_timeout(timeout).map_err(|_| {
         io::Error::new(
             io::ErrorKind::TimedOut,
             format!("the match took longer than {timeout:?}"),
         )
     })?
+}
+
+/// Reads up to `limit` bytes, and closes the pipe after that.
+fn read_in_thread(
+    pipe: impl Read + Send + 'static,
+    limit: u64,
+) -> mpsc::Receiver<io::Result<Vec<u8>>> {
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let result = pipe.take(limit).read_to_end(&mut bytes);
+        let _ = sender.send(result.map(|_| bytes));
+    });
+    receiver
 }
