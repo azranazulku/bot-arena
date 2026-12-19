@@ -23,6 +23,7 @@ pub const LIMITS: Limits = Limits {
     uploads_per_hour: 3,
     requests_per_hour: 2,
     queue_length: 200,
+    stored_bytes: 1024 * 1024,
 };
 
 pub struct Server {
@@ -77,6 +78,10 @@ fn fake_github() -> Router {
 
 impl Server {
     pub async fn start(pool: PgPool) -> Self {
+        Self::start_with(pool, LIMITS).await
+    }
+
+    pub async fn start_with(pool: PgPool, limits: Limits) -> Self {
         let github = listen(fake_github()).await;
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = format!("http://localhost:{}", listener.local_addr().unwrap().port());
@@ -89,7 +94,7 @@ impl Server {
         let app = App {
             store: store.clone(),
             files: BotFiles::new(&bots_dir),
-            limits: LIMITS,
+            limits,
             github: Some(
                 GitHub::with_addresses(
                     "test-id".into(),

@@ -6,7 +6,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use arena_store::{BotFiles, Limits, Store};
-use server::{App, GitHub, add_built_in_bots, parse_origin, router};
+use server::{App, GitHub, add_built_in_bots, parse_origin, parse_storage_limit, router};
 use tokio::net::TcpListener;
 
 /// Unused files in the directory of the bots are removed once they are this old.
@@ -50,10 +50,15 @@ async fn run() -> Result<(), Box<dyn Error>> {
     } else {
         Some(GitHub::new(client_id, client_secret)?)
     };
+    let mut limits = Limits::default();
+    if let Ok(mebibytes) = env::var("MAX_STORED_MIB") {
+        limits.stored_bytes =
+            parse_storage_limit(&mebibytes).map_err(|error| format!("MAX_STORED_MIB: {error}"))?;
+    }
     let app = App {
         store,
         files,
-        limits: Limits::default(),
+        limits,
         github,
         origin: parse_origin(&variable("PUBLIC_URL")?)?,
         web_dir: variable("WEB_DIR")?.into(),

@@ -16,6 +16,7 @@ const LIMITS: Limits = Limits {
     uploads_per_hour: 3,
     requests_per_hour: 2,
     queue_length: 3,
+    stored_bytes: 1_000_000,
 };
 
 async fn user(store: &Store, github_id: i64) -> User {
@@ -217,6 +218,35 @@ async fn cleaning_up_waits_for_uploads_and_keeps_their_files(pool: PgPool) {
     let removed = store.remove_unused_files(&files, Duration::ZERO).await;
     assert_eq!(removed.unwrap(), 0);
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[sqlx::test]
+#[ignore = "needs PostgreSQL"]
+async fn simultaneous_uploads_of_different_users_cannot_fill_the_storage(pool: PgPool) {
+    let store = Store::new(pool);
+    // Every program has 100 bytes, so two fit.
+    let limits = Limits {
+        stored_bytes: 250,
+        ..LIMITS
+    };
+    let mut uploads = Vec::new();
+    for number in 0..8 {
+        let (store, user) = (store.clone(), user(&store, number).await);
+        uploads.push(tokio::spawn(async move {
+            let name = format!("bot{number}");
+            store
+                .add_bot(user.id, new_bot(&name), &limits, saved())
+                .await
+        }));
+    }
+    let mut accepted = 0;
+    for upload in uploads {
+        match upload.await.unwrap() {
+            Ok(_) => accepted += 1,
+            Err(error) => assert!(matches!(error, AddBotError::StorageFull), "{error:?}"),
+        }
+    }
+    assert_eq!(accepted, 2);
 }
 
 #[sqlx::test]

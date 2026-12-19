@@ -39,6 +39,8 @@ pub enum AddBotError {
     TooManyUploads,
     /// The user has another active bot with this name.
     NameTaken,
+    /// The programs of all users together have reached their limit.
+    StorageFull,
     Database(Error),
 }
 
@@ -48,6 +50,7 @@ impl fmt::Display for AddBotError {
             Self::TooManyActiveBots => f.write_str("too many active bots; retire one first"),
             Self::TooManyUploads => f.write_str("too many uploads in the last hour"),
             Self::NameTaken => f.write_str("you already have an active bot with this name"),
+            Self::StorageFull => f.write_str("the server has no space for more programs"),
             Self::Database(error) => error.fmt(f),
         }
     }
@@ -98,6 +101,26 @@ async fn check_limits(
     }
 }
 
+/// Fails if the bot's program is new and does not fit into the storage any more.
+async fn check_storage(
+    connection: &mut PgConnection,
+    bot: &NewBot<'_>,
+    limits: &Limits,
+) -> Result<(), AddBotError> {
+    let (stored, is_stored): (i64, bool) = sqlx::query_as(
+        "SELECT coalesce(sum(size), 0), coalesce(bool_or(sha256 = $1), false)
+         FROM (SELECT DISTINCT ON (sha256) sha256, size FROM bots) AS programs",
+    )
+    .bind(bot.sha256.as_slice())
+    .fetch_one(connection)
+    .await?;
+    if is_stored || stored.saturating_add(bot.size.into()) <= limits.stored_bytes {
+        Ok(())
+    } else {
+        Err(AddBotError::StorageFull)
+    }
+}
+
 /// Waits until no other transaction adds bots or removes files, until this one ends. Without
 /// it, a file could be removed just before a bot that needs it is added.
 async fn lock_files(connection: &mut PgConnection) -> Result<(), Error> {
@@ -109,9 +132,16 @@ async fn lock_files(connection: &mut PgConnection) -> Result<(), Error> {
 }
 
 impl Store {
-    /// Tells early whether [`Store::add_bot`] would reject the user's next bot.
-    pub async fn check_upload(&self, user: i64, limits: &Limits) -> Result<(), AddBotError> {
-        check_limits(&mut *self.pool.acquire().await?, user, limits).await
+    /// Tells early whether [`Store::add_bot`] would reject the bot because of a limit.
+    pub async fn check_upload(
+        &self,
+        user: i64,
+        bot: &NewBot<'_>,
+        limits: &Limits,
+    ) -> Result<(), AddBotError> {
+        let mut connection = self.pool.acquire().await?;
+        check_limits(&mut connection, user, limits).await?;
+        check_storage(&mut connection, bot, limits).await
     }
 
     /// Adds a bot to the ladder, if the user's limits allow it.
@@ -133,6 +163,8 @@ impl Store {
             .await?;
         check_limits(&mut transaction, user, limits).await?;
         lock_files(&mut transaction).await?;
+        // The lock also keeps uploads of different users from passing this limit together.
+        check_storage(&mut transaction, &bot, limits).await?;
         let id: i64 = sqlx::query_scalar(
             "INSERT INTO bots (user_id, name, sha256, size) VALUES ($1, $2, $3, $4) RETURNING id",
         )

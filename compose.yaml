@@ -48,6 +48,7 @@ services:
       BOTS_DIR: /bots
       BUILT_IN_BOTS_DIR: /built-in-bots
       WEB_DIR: /web
+      MAX_STORED_MIB: ${MAX_STORED_MIB:-1024}
       LISTEN: 0.0.0.0:8080
       PUBLIC_URL: http://localhost:${PORT:-8080}
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}

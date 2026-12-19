@@ -67,6 +67,14 @@ pub fn parse_origin(url: &str) -> Result<String, String> {
     Ok(origin.to_owned())
 }
 
+/// Reads the limit for all stored programs together, in MiB, and returns it in bytes.
+pub fn parse_storage_limit(mebibytes: &str) -> Result<i64, String> {
+    match mebibytes.parse::<u32>() {
+        Ok(number) if number > 0 => Ok(i64::from(number) * 1024 * 1024),
+        _ => Err(format!("{mebibytes:?} is not a size in MiB")),
+    }
+}
+
 pub fn router(app: App) -> Router {
     let files = ServeDir::new(&app.web_dir);
     let api = Router::new()
@@ -110,6 +118,18 @@ async fn health(State(app): AppState) -> Result<Json<Value>, ApiError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn storage_limit_is_a_positive_number_of_mebibytes() {
+        assert_eq!(parse_storage_limit("1"), Ok(1024 * 1024));
+        assert_eq!(
+            parse_storage_limit("1024"),
+            Ok(Limits::default().stored_bytes)
+        );
+        for value in ["", "0", "-1", "1 GiB", "99999999999"] {
+            assert!(parse_storage_limit(value).is_err(), "{value:?}");
+        }
+    }
 
     #[test]
     fn only_addresses_with_working_cookies_are_accepted() {

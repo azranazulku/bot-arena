@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::Path;
 
-use arena_store::{MatchReport, hash};
+use arena_store::{Limits, MatchReport, hash};
 use axum::http::Method;
 use reqwest::Response;
 use serde_json::{Value, json};
@@ -176,6 +176,24 @@ async fn only_owners_can_retire_bots_and_limits_apply(pool: PgPool) {
     let response = upload(&browser, "d", program("hunter")).await;
     assert_eq!(response.status(), 429);
     assert_eq!(LIMITS.uploads_per_hour, 3);
+}
+
+#[sqlx::test(migrations = "../arena-store/migrations")]
+#[ignore = "needs PostgreSQL"]
+async fn full_storage_takes_only_known_programs(pool: PgPool) {
+    let limits = Limits {
+        stored_bytes: program("hunter").len() as i64,
+        ..LIMITS
+    };
+    let server = Server::start_with(pool, limits).await;
+    let (browser, other) = (server.login(1).await, server.login(2).await);
+    add(&browser, "a").await;
+    let response = upload(&other, "b", program("spinner")).await;
+    assert_eq!(response.status(), 507);
+    assert!(error_of(response).await.contains("no space"));
+    assert_eq!(stored_files(&server), 1);
+    // This program is stored already, so it needs no more space.
+    add(&other, "b").await;
 }
 
 #[sqlx::test(migrations = "../arena-store/migrations")]

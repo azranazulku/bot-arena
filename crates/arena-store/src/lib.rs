@@ -17,7 +17,7 @@ use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 pub use users::User;
 
-/// What a single user may do, and how long the queue may become.
+/// What a single user may do, and how much the queue and the stored programs may grow.
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
     pub active_bots: i64,
@@ -25,6 +25,8 @@ pub struct Limits {
     pub requests_per_hour: i64,
     /// Requested matches are rejected while this many matches are waiting.
     pub queue_length: i64,
+    /// Size of all programs together, including those of retired and built-in bots.
+    pub stored_bytes: i64,
 }
 
 impl Default for Limits {
@@ -34,6 +36,7 @@ impl Default for Limits {
             uploads_per_hour: 10,
             requests_per_hour: 20,
             queue_length: 200,
+            stored_bytes: 1024 * 1024 * 1024,
         }
     }
 }

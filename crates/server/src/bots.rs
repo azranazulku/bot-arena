@@ -59,10 +59,16 @@ pub async fn upload(
         .to_owned();
     let size = i32::try_from(program.len()).map_err(ApiError::internal)?;
 
+    let sha256 = hash(&program);
+    let bot = NewBot {
+        name: &name,
+        sha256,
+        size,
+    };
     // Checking the limits first avoids work for uploads that are rejected anyway. `add_bot`
     // checks them again, because other uploads can be faster.
     app.store
-        .check_upload(session.user.id, &app.limits)
+        .check_upload(session.user.id, &bot, &app.limits)
         .await
         .map_err(limit_error)?;
     // Loading and writing files blocks, so it does not happen in the async threads.
@@ -77,7 +83,7 @@ pub async fn upload(
     let bot = tokio::spawn(async move {
         let bot = NewBot {
             name: &name,
-            sha256: hash(&program),
+            sha256,
             size,
         };
         let files = app.files.clone();
@@ -96,6 +102,7 @@ fn limit_error(error: AddBotError) -> ApiError {
     let status = match error {
         AddBotError::TooManyUploads => StatusCode::TOO_MANY_REQUESTS,
         AddBotError::TooManyActiveBots | AddBotError::NameTaken => StatusCode::CONFLICT,
+        AddBotError::StorageFull => StatusCode::INSUFFICIENT_STORAGE,
         AddBotError::Database(error) => return error.into(),
     };
     ApiError::new(status, error.to_string())

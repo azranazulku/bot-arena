@@ -79,6 +79,8 @@ You need [Docker](https://docs.docker.com/get-started/get-docker/) with Compose;
 
 Open <http://localhost:8080> in Chrome or Firefox. Safari may not accept the login cookie on `http://localhost`. Only your own computer can connect. The built-in bots start to play each other right away; upload your own under **My bots**.
 
+The programs of all bots together may take up 1 GiB, including retired ones, which are kept. After that, uploads of new programs are rejected with status 507. To change the limit, set `MAX_STORED_MIB` in `.env` and run the command above again.
+
 `docker compose logs` shows what happens, and `docker compose down` stops everything. With `--volumes` it also deletes the database and all uploaded bots.
 
 Without the two GitHub settings everything works except login. The ladder, the matches and their replays are public.
