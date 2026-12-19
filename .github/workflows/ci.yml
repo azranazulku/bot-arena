@@ -135,10 +135,10 @@ jobs:
       - name: Build the images and test them
         run: node tests/e2e/run.mjs --build
 
-  # Publishes the playground, but only from main and only if the tests pass.
+  # Publishes the playground, but only from main and only if every other job passes.
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [check, web]
+    needs: [check, web, end-to-end, fuzz, dependencies]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
