@@ -64,10 +64,10 @@ You need [Docker](https://docs.docker.com/get-started/get-docker/) with Compose;
    - Authorization callback URL: `http://localhost:8080/api/auth/callback`
 
    Then choose **Generate a new client secret**. The app requests no permissions, so it can only read public profiles.
-2. Copy the settings and fill in `.env`. Git ignores this file.
+2. Copy the settings and fill in `.env`. Git ignores this file. It holds secrets, so only you, its owner, should be able to read it.
 
    ```sh
-   cp .env.example .env
+   install -m 600 .env.example .env
    ```
 
    The two database passwords can be anything from `openssl rand -hex 32`.
