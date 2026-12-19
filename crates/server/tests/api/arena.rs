@@ -153,12 +153,13 @@ async fn only_owners_can_retire_bots_and_limits_apply(pool: PgPool) {
     let response = upload(&browser, "a", program("spinner")).await;
     assert_eq!(response.status(), 409);
     assert!(error_of(response).await.contains("with this name"));
+    // The program of the rejected bot was not stored.
+    assert_eq!(stored_files(&server), 1);
     add(&browser, "b").await;
     let response = upload(&browser, "c", program("sniper")).await;
     assert_eq!(response.status(), 409);
     assert!(error_of(response).await.contains("too many active bots"));
-    // The file of the last upload was not even stored.
-    assert_eq!(stored_files(&server), 2);
+    assert_eq!(stored_files(&server), 1);
 
     assert_eq!(retire(&other).await, 404);
     assert_eq!(retire(&browser).await, 204);

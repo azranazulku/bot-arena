@@ -56,7 +56,8 @@ async fn add_bots(worker: &Worker, names: &[&str]) {
             sha256: worker.files.save(&program).unwrap(),
             size: i32::try_from(program.len()).unwrap(),
         };
-        worker.store.set_built_in_bot(bot).await.unwrap();
+        let saved = std::future::ready(Ok(()));
+        worker.store.set_built_in_bot(bot, saved).await.unwrap();
     }
 }
 

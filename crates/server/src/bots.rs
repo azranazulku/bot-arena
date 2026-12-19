@@ -1,6 +1,6 @@
 //! Uploading and listing bots, and the ladder.
 
-use arena_store::{AddBotError, Bot, MAX_NAME_LENGTH, NewBot};
+use arena_store::{AddBotError, Bot, MAX_NAME_LENGTH, NewBot, hash};
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
@@ -54,30 +54,41 @@ pub async fn upload(
     program: Bytes,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let invalid = |reason| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, reason);
-    let name = check_name(&name).map_err(|reason| invalid(reason.to_owned()))?;
+    let name = check_name(&name)
+        .map_err(|reason| invalid(reason.to_owned()))?
+        .to_owned();
     let size = i32::try_from(program.len()).map_err(ApiError::internal)?;
 
-    // Checking the limits first avoids storing files for uploads that are rejected anyway.
-    // `add_bot` checks them again, because other uploads can be faster.
+    // Checking the limits first avoids work for uploads that are rejected anyway. `add_bot`
+    // checks them again, because other uploads can be faster.
     app.store
         .check_upload(session.user.id, &app.limits)
         .await
         .map_err(limit_error)?;
-    let files = app.files.clone();
     // Loading and writing files blocks, so it does not happen in the async threads.
-    let sha256 = spawn_blocking(move || {
-        Vm::from_elf(&program).map_err(|error| invalid(error.to_string()))?;
-        files.save(&program).map_err(ApiError::internal)
+    let checked = program.clone();
+    spawn_blocking(move || Vm::from_elf(&checked).map(drop))
+        .await
+        .map_err(ApiError::internal)?
+        .map_err(|error| invalid(error.to_string()))?;
+
+    // A task of its own also finishes if the client disconnects. Otherwise the file could be
+    // written after the database has already forgotten the bot.
+    let bot = tokio::spawn(async move {
+        let bot = NewBot {
+            name: &name,
+            sha256: hash(&program),
+            size,
+        };
+        let files = app.files.clone();
+        let save = async move { spawn_blocking(move || files.save(&program).map(drop)).await? };
+        app.store
+            .add_bot(session.user.id, bot, &app.limits, save)
+            .await
     })
     .await
-    .map_err(ApiError::internal)??;
-
-    let bot = NewBot { name, sha256, size };
-    let bot = app
-        .store
-        .add_bot(session.user.id, bot, &app.limits)
-        .await
-        .map_err(limit_error)?;
+    .map_err(ApiError::internal)?
+    .map_err(limit_error)?;
     Ok((StatusCode::CREATED, Json(to_json(&bot))))
 }
 

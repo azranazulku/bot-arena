@@ -2,9 +2,12 @@
 //! default, because they need `DATABASE_URL`; see the README.
 
 use std::collections::BTreeSet;
+use std::future::{Ready, ready};
+use std::time::Duration;
+use std::{env, fs, io, process};
 
 use arena_store::{
-    AddBotError, Limits, MatchReport, NewBot, RequestMatchError, Store, User, elo, hash,
+    AddBotError, BotFiles, Limits, MatchReport, NewBot, RequestMatchError, Store, User, elo, hash,
 };
 use sqlx::PgPool;
 
@@ -28,8 +31,15 @@ fn new_bot(name: &str) -> NewBot<'_> {
     }
 }
 
+/// For bots whose programs are never loaded.
+fn saved() -> Ready<io::Result<()>> {
+    ready(Ok(()))
+}
+
 async fn add_bot(store: &Store, user: &User, name: &str) -> i64 {
-    let bot = store.add_bot(user.id, new_bot(name), &LIMITS).await;
+    let bot = store
+        .add_bot(user.id, new_bot(name), &LIMITS, saved())
+        .await;
     bot.unwrap().id
 }
 
@@ -89,14 +99,17 @@ async fn sessions_end_by_logout_and_by_time(pool: PgPool) {
 async fn bot_limits_hold(pool: PgPool) {
     let store = Store::new(pool.clone());
     let (one, two) = (user(&store, 1).await, user(&store, 2).await);
-    let bot = store.add_bot(one.id, new_bot("a"), &LIMITS).await.unwrap();
+    let bot = store
+        .add_bot(one.id, new_bot("a"), &LIMITS, saved())
+        .await
+        .unwrap();
     assert_eq!((bot.rating, bot.games), (elo::START, 0));
     assert_eq!(bot.owner.as_deref(), Some("user1"));
 
-    let again = store.add_bot(one.id, new_bot("a"), &LIMITS).await;
+    let again = store.add_bot(one.id, new_bot("a"), &LIMITS, saved()).await;
     assert!(matches!(again, Err(AddBotError::NameTaken)), "{again:?}");
     add_bot(&store, &one, "b").await;
-    let third = store.add_bot(one.id, new_bot("c"), &LIMITS).await;
+    let third = store.add_bot(one.id, new_bot("c"), &LIMITS, saved()).await;
     assert!(matches!(third, Err(AddBotError::TooManyActiveBots)));
 
     // Only the owner can retire a bot, which makes room for another one.
@@ -108,7 +121,7 @@ async fn bot_limits_hold(pool: PgPool) {
 
     // Retired bots still count as uploads.
     store.retire_bot(one.id, next).await.unwrap();
-    let fourth = store.add_bot(one.id, new_bot("d"), &LIMITS).await;
+    let fourth = store.add_bot(one.id, new_bot("d"), &LIMITS, saved()).await;
     assert!(matches!(fourth, Err(AddBotError::TooManyUploads)));
     add_bot(&store, &two, "d").await;
     run(
@@ -130,7 +143,7 @@ async fn simultaneous_uploads_cannot_pass_the_limit(pool: PgPool) {
             tokio::spawn(async move {
                 let name = format!("bot{number}");
                 store
-                    .add_bot(user.id, new_bot(&name), &LIMITS)
+                    .add_bot(user.id, new_bot(&name), &LIMITS, saved())
                     .await
                     .is_ok()
             })
@@ -145,16 +158,79 @@ async fn simultaneous_uploads_cannot_pass_the_limit(pool: PgPool) {
 
 #[sqlx::test]
 #[ignore = "needs PostgreSQL"]
+async fn programs_are_stored_only_for_accepted_bots(pool: PgPool) {
+    let store = Store::new(pool);
+    let user = user(&store, 1).await;
+    add_bot(&store, &user, "a").await;
+    let never = async { panic!("the program of a rejected bot was stored") };
+    let again = store.add_bot(user.id, new_bot("a"), &LIMITS, never).await;
+    assert!(matches!(again, Err(AddBotError::NameTaken)), "{again:?}");
+
+    let full = ready(Err(io::ErrorKind::StorageFull.into()));
+    let failed = store.add_bot(user.id, new_bot("b"), &LIMITS, full).await;
+    assert!(
+        matches!(failed, Err(AddBotError::Database(_))),
+        "{failed:?}"
+    );
+    assert_eq!(store.bots_of(user.id).await.unwrap().len(), 1);
+}
+
+#[sqlx::test]
+#[ignore = "needs PostgreSQL"]
+async fn cleaning_up_waits_for_uploads_and_keeps_their_files(pool: PgPool) {
+    let store = Store::new(pool);
+    let dir = env::temp_dir().join(format!("arena-clean-up-{}", process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir(&dir).unwrap();
+    let files = BotFiles::new(&dir);
+    let user = user(&store, 1).await;
+    // An upload of the same program failed before, so its file exists and nobody uses it.
+    files.save(b"a").unwrap();
+    let unused = files.save(b"unused").unwrap();
+
+    let (saving, is_saving) = tokio::sync::oneshot::channel();
+    let (finish, may_finish) = tokio::sync::oneshot::channel::<()>();
+    let save = async {
+        files.save(b"a")?;
+        saving.send(()).unwrap();
+        may_finish.await.unwrap();
+        Ok(())
+    };
+    let upload = store.add_bot(user.id, new_bot("a"), &LIMITS, save);
+    let clean_up = async {
+        is_saving.await.unwrap();
+        let mut removed = Box::pin(store.remove_unused_files(&files, Duration::ZERO));
+        // The bot is not visible to others yet, so cleaning up now would remove its file.
+        let early = tokio::time::timeout(Duration::from_millis(300), &mut removed).await;
+        assert!(early.is_err(), "{early:?}");
+        finish.send(()).unwrap();
+        removed.await.unwrap()
+    };
+    let (bot, removed) = tokio::join!(upload, clean_up);
+    assert_eq!((bot.unwrap().name.as_str(), removed), ("a", 1));
+    assert!(files.load(&hash(b"a")).is_ok());
+    assert!(files.load(&unused).is_err());
+
+    // The files of retired bots stay.
+    let bot = store.bots_of(user.id).await.unwrap()[0].id;
+    assert!(store.retire_bot(user.id, bot).await.unwrap());
+    let removed = store.remove_unused_files(&files, Duration::ZERO).await;
+    assert_eq!(removed.unwrap(), 0);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[sqlx::test]
+#[ignore = "needs PostgreSQL"]
 async fn built_in_bots_are_replaced_when_they_change(pool: PgPool) {
     let store = Store::new(pool);
     let mut bot = new_bot("hunter");
-    store.set_built_in_bot(bot).await.unwrap();
+    store.set_built_in_bot(bot, saved()).await.unwrap();
     let first = store.ladder().await.unwrap();
-    store.set_built_in_bot(bot).await.unwrap();
+    store.set_built_in_bot(bot, saved()).await.unwrap();
     assert_eq!(store.ladder().await.unwrap(), first);
 
     bot.sha256 = hash(b"new version");
-    store.set_built_in_bot(bot).await.unwrap();
+    store.set_built_in_bot(bot, saved()).await.unwrap();
     let second = store.ladder().await.unwrap();
     assert_eq!((first.len(), second.len()), (1, 1));
     assert_ne!(first[0].id, second[0].id);
@@ -321,7 +397,10 @@ async fn ladder_matches_are_scheduled_one_at_a_time(pool: PgPool) {
 async fn match_lists_can_be_filtered_and_continued(pool: PgPool) {
     let store = Store::new(pool.clone());
     let (_, first, _) = two_bots(&store).await;
-    store.set_built_in_bot(new_bot("hunter")).await.unwrap();
+    store
+        .set_built_in_bot(new_bot("hunter"), saved())
+        .await
+        .unwrap();
     run(
         &pool,
         "INSERT INTO matches (first_bot, second_bot, seed)

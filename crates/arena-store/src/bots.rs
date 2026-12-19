@@ -1,8 +1,10 @@
-use std::fmt;
+use std::collections::HashSet;
+use std::time::Duration;
+use std::{fmt, io};
 
 use sqlx::{FromRow, PgConnection};
 
-use crate::{Error, Limits, Sha256Hash, Store};
+use crate::{BotFiles, Error, Limits, Sha256Hash, Store};
 
 /// Longest name of a bot in characters.
 pub const MAX_NAME_LENGTH: usize = 40;
@@ -23,7 +25,7 @@ pub struct Bot {
     pub created_at: i64,
 }
 
-/// A bot whose program has been checked and stored.
+/// A bot whose program has been checked.
 #[derive(Debug, Clone, Copy)]
 pub struct NewBot<'a> {
     pub name: &'a str,
@@ -96,6 +98,16 @@ async fn check_limits(
     }
 }
 
+/// Waits until no other transaction adds bots or removes files, until this one ends. Without
+/// it, a file could be removed just before a bot that needs it is added.
+async fn lock_files(connection: &mut PgConnection) -> Result<(), Error> {
+    // Any number works, as long as nothing else uses the same one.
+    sqlx::query("SELECT pg_advisory_xact_lock(7236001)")
+        .execute(connection)
+        .await?;
+    Ok(())
+}
+
 impl Store {
     /// Tells early whether [`Store::add_bot`] would reject the user's next bot.
     pub async fn check_upload(&self, user: i64, limits: &Limits) -> Result<(), AddBotError> {
@@ -103,11 +115,15 @@ impl Store {
     }
 
     /// Adds a bot to the ladder, if the user's limits allow it.
+    ///
+    /// `save` stores the program. It only runs once nothing else can reject the bot, so
+    /// rejected uploads leave no files behind. If it fails, the bot is not added.
     pub async fn add_bot(
         &self,
         user: i64,
         bot: NewBot<'_>,
         limits: &Limits,
+        save: impl Future<Output = io::Result<()>>,
     ) -> Result<Bot, AddBotError> {
         let mut transaction = self.pool.begin().await?;
         // Locking the user makes simultaneous uploads wait, so they cannot pass the limits.
@@ -116,6 +132,7 @@ impl Store {
             .fetch_one(&mut *transaction)
             .await?;
         check_limits(&mut transaction, user, limits).await?;
+        lock_files(&mut transaction).await?;
         let id: i64 = sqlx::query_scalar(
             "INSERT INTO bots (user_id, name, sha256, size) VALUES ($1, $2, $3, $4) RETURNING id",
         )
@@ -129,13 +146,20 @@ impl Store {
             .bind(id)
             .fetch_one(&mut *transaction)
             .await?;
+        save.await.map_err(Error::from)?;
         transaction.commit().await?;
         Ok(bot)
     }
 
-    /// Makes sure that a built-in bot takes part in its current version.
-    pub async fn set_built_in_bot(&self, bot: NewBot<'_>) -> Result<(), Error> {
+    /// Makes sure that a built-in bot takes part in its current version. `save` stores its
+    /// program.
+    pub async fn set_built_in_bot(
+        &self,
+        bot: NewBot<'_>,
+        save: impl Future<Output = io::Result<()>>,
+    ) -> Result<(), Error> {
         let mut transaction = self.pool.begin().await?;
+        lock_files(&mut transaction).await?;
         sqlx::query(
             "UPDATE bots SET active = false
              WHERE user_id IS NULL AND active AND name = $1 AND sha256 <> $2",
@@ -153,7 +177,30 @@ impl Store {
         .bind(bot.size)
         .execute(&mut *transaction)
         .await?;
+        save.await?;
         transaction.commit().await
+    }
+
+    /// Removes files that no bot uses and that are older than `min_age`, and returns how many
+    /// there were. They remain if the server stops while it stores a bot.
+    ///
+    /// This blocks while it reads the directory, so it is meant for the start of the server.
+    pub async fn remove_unused_files(
+        &self,
+        files: &BotFiles,
+        min_age: Duration,
+    ) -> Result<usize, Error> {
+        let mut transaction = self.pool.begin().await?;
+        lock_files(&mut transaction).await?;
+        // Retired bots keep their files, because matches may still be waiting for them.
+        let used: HashSet<Vec<u8>> = sqlx::query_scalar("SELECT DISTINCT sha256 FROM bots")
+            .fetch_all(&mut *transaction)
+            .await?
+            .into_iter()
+            .collect();
+        let removed = files.remove_unused(|hash| used.contains(hash.as_slice()), min_age)?;
+        transaction.commit().await?;
+        Ok(removed)
     }
 
     /// Takes a bot of this user out of the ladder. Returns whether there was one to retire.

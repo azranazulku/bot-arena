@@ -3,10 +3,14 @@
 use std::env;
 use std::error::Error;
 use std::net::SocketAddr;
+use std::time::Duration;
 
 use arena_store::{BotFiles, Limits, Store};
 use server::{App, GitHub, add_built_in_bots, parse_origin, router};
 use tokio::net::TcpListener;
+
+/// Unused files in the directory of the bots are removed once they are this old.
+const UNUSED_FILE_AGE: Duration = Duration::from_secs(10 * 60);
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
@@ -31,6 +35,12 @@ async fn run() -> Result<(), Box<dyn Error>> {
     store.migrate().await?;
     let files = BotFiles::new(variable("BOTS_DIR")?);
     add_built_in_bots(&store, &files, variable("BUILT_IN_BOTS_DIR")?.as_ref()).await?;
+    match store.remove_unused_files(&files, UNUSED_FILE_AGE).await {
+        Ok(0) => {}
+        Ok(count) => tracing::info!("removed {count} unused files"),
+        // The files only take up space, so the server can start anyway.
+        Err(error) => tracing::error!("cannot remove unused files: {error}"),
+    }
 
     let client_id = env::var("GITHUB_CLIENT_ID").unwrap_or_default();
     let client_secret = env::var("GITHUB_CLIENT_SECRET").unwrap_or_default();
