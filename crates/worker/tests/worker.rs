@@ -88,7 +88,25 @@ async fn ladder_runs_by_itself(pool: PgPool) {
     assert_eq!(bots.iter().map(|bot| bot.games).sum::<i32>(), 2 * 24);
     let ratings: i32 = bots.iter().map(|bot| bot.rating).sum();
     assert_eq!(ratings, 4 * elo::START);
-    assert!(bots[3].name == "malicious/infinite_loop", "{bots:?}");
+    // The ranking depends on the random pairings and seeds. But only shots cost health, and
+    // this bot never fires, so it can never win.
+    let matches = worker.store.matches(None, None).await.unwrap();
+    let finished: Vec<_> = matches
+        .iter()
+        .filter(|info| info.status == "finished")
+        .collect();
+    assert_eq!(finished.len(), 24);
+    for info in finished {
+        let winner = match info.outcome {
+            Some(1) => Some(&info.sides[0].name),
+            Some(2) => Some(&info.sides[1].name),
+            _ => None,
+        };
+        assert!(
+            winner.is_none_or(|name| name != "malicious/infinite_loop"),
+            "{info:?}"
+        );
+    }
     // Everybody got their turn.
     assert!(bots.iter().all(|bot| bot.games >= 6), "{bots:?}");
 }
