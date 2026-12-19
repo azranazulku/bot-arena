@@ -127,7 +127,7 @@ The tests of the playground are described in [web/README.md](web/README.md).
 
 ## Security
 
-Bots are treated as untrusted code. `rv-core` and `arena-engine` contain no unsafe Rust, and clippy rejects common panicking constructs in them. CI fuzzes the emulator and the ELF loader briefly on every push; see [fuzz/README.md](fuzz/README.md) to run the fuzzers yourself.
+Bots are treated as untrusted code. `rv-core` and `arena-engine` contain no unsafe Rust, and clippy rejects common panicking constructs in them. On every push, CI fuzzes three targets in `rv-core` for about 60 seconds each: `run_words` (arbitrary instructions), `load_elf` (arbitrary files for the ELF loader) and `run_elf` (ELF files with a damaged header). Fuzzing finds bugs, but it does not prove that there are none. See [fuzz/README.md](fuzz/README.md) to run the targets yourself.
 
 In the playground, matches run in a web worker that is stopped after 60 seconds. Bot names and log output are shown as plain text.
 

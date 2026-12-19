@@ -127,7 +127,7 @@ Core assumption: **every bot is treated as malicious.** The platform runs code w
 | --- | --- | --- |
 | Infinite loop | Locking up the match with `while(1);` | Instruction counter (fuel); the VM stops when the budget runs out. Second line: a wall-clock timeout in the runner |
 | Memory bomb | Trying to allocate a huge array | Memory is fixed at 1 MiB and does not grow; every access is bounds-checked |
-| Sandbox escape | Exploiting an emulator bug to reach the server | The emulator is safe Rust with `#![forbid(unsafe_code)]`; the only door to the outside is the `ecall` table; continuous fuzzing with cargo-fuzz |
+| Sandbox escape | Exploiting an emulator bug to reach the server | The emulator is safe Rust with `#![forbid(unsafe_code)]`; the only door to the outside is the `ecall` table; short fuzz runs in CI look for bugs (see below) |
 | Forged pointer | Passing `get_state` an address that points outside memory | Every `ecall` argument is validated: whether address + length is inside the bot's memory, and whether the length exceeds the upper limit |
 | Crashing the emulator | A strange instruction sequence that triggers a panic | No input produces a panic, every error becomes a trap; even so, each match runs in a separate process, and the end of that process does not affect the others |
 | Malformed ELF | Uploading a file whose segments extend outside memory | Size limit (256 KiB), segments must fit the memory map, a strict parser that rejects everything it does not recognise |
@@ -161,7 +161,7 @@ The end-to-end tests check the configuration of the real containers, run a probe
 
 **Deliberately left out:** Server-side compilation. Compiling users' source code on the server turns the compiler itself into an attack surface. In the MVP, players compile their bots on their own computers and upload the ELF. If it is added later, compilation will run in a separate, ephemeral, resource-limited container with no network access.
 
-**Evidence of correctness:** The emulator must pass the official `riscv-tests` suite. In addition, during fuzzing the same random programs are also run in a reference emulator and the results are compared (differential testing).
+**Evidence of correctness:** The emulator must pass the official `riscv-tests` suite. In addition, CI runs three cargo-fuzz targets for about 60 seconds each on every push: `run_words` (arbitrary instructions), `load_elf` (arbitrary files for the ELF loader) and `run_elf` (ELF files with a damaged header). They only cover `rv-core`, not the real `ecall` table in `arena-engine` or the replay reader. Fuzzing finds bugs, but it does not prove that there are none. The results are not compared with a reference emulator.
 
 ## Technology stack
 
@@ -178,8 +178,8 @@ The reasoning behind the choices: the engine needs memory safety, speed and a We
 | Frontend | TypeScript + Angular, matches drawn with Canvas | Angular gives the interface a clear component structure with strong typing; Canvas is sufficient and fast for drawing the arena |
 | Login | GitHub OAuth | The target audience is already on GitHub; no need to store passwords |
 | Bot compilation (player side) | clang or rustc, target `riscv32im` | Ready-made tools, a single command in the SDK |
-| Testing | cargo test, riscv-tests, cargo-fuzz | Evidence of correctness + security |
-| Packaging and CI | Docker Compose, GitHub Actions | Tests, lint and a short fuzz run on every push |
+| Testing | cargo test, riscv-tests, cargo-fuzz | Tests check known cases; fuzzing looks for unknown bugs, but cannot rule them out |
+| Packaging and CI | Docker Compose, GitHub Actions | Tests, lint and about 60 seconds of fuzzing per target on every push |
 | Deployment | MVP: GitHub Pages (playground only); full version: Docker Compose locally, later possibly a server | The playground is fully static, so it can be hosted for free |
 
 **Instruction set:** RV32IM (32-bit base instructions + multiplication/division). There is no floating point (F); this both simplifies the emulator and makes it easier to get exactly the same result across platforms (determinism).
@@ -236,4 +236,4 @@ The first four stages need no server and end with a shareable playground link; e
 - **The playground does not open replay files:** The web app plays the replays of matches on the server. A file saved from the playground can be checked with the command-line tool. Replays do not contain how much fuel was left, so the app cannot show it for them.
 - **A separate runner:** The worker was split into a part with database access and a part that runs bots; see [Architecture](#architecture).
 - **Time limit in the playground:** A match runs in a web worker that the page stops after 60 seconds. This only protects the page; the result of a match never depends on time.
-- **Differential testing is not done yet:** The emulator passes the supported `riscv-tests`, and CI fuzzes it, but the results are not compared with a reference emulator.
+- **Differential testing is not done yet:** The emulator passes the supported `riscv-tests`, and CI fuzzes it briefly, but the results are not compared with a reference emulator.

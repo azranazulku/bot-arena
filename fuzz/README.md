@@ -1,6 +1,6 @@
 # Fuzzing
 
-These [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz) targets check that no guest input can make `rv-core` panic.
+These [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz) targets look for guest input that makes `rv-core` panic. CI runs each of them for about 60 seconds on every push. Fuzzing finds bugs, but it does not prove that there are none.
 
 | Target | Input |
 | --- | --- |
