@@ -13,7 +13,7 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use reqwest::{Client, RequestBuilder, Response, Url};
 use serde_json::{Value, json};
-use server::{App, GitHub, router};
+use server::{App, ConnectionLimits, GitHub, router, serve};
 use sqlx::PgPool;
 use tokio::net::TcpListener;
 
@@ -107,7 +107,7 @@ impl Server {
             origin: address.clone(),
             web_dir: concat!(env!("CARGO_MANIFEST_DIR"), "/tests/api/web").into(),
         };
-        tokio::spawn(async move { axum::serve(listener, router(app)).await.unwrap() });
+        tokio::spawn(serve(listener, router(app), ConnectionLimits::default()));
         let client = Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .build()

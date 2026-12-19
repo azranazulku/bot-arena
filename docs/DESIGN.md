@@ -151,7 +151,7 @@ Core assumption: **every bot is treated as malicious.** The platform runs code w
 | XSS | `web`, `server` | Text is only shown through Angular's interpolation; a strict Content Security Policy without inline scripts or styles; `nosniff` |
 | CSRF | `server` | Every request that changes something needs both our `Origin` and a token that belongs to the session; `SameSite=Lax`; no CORS |
 | Account takeover | `server`, `arena-store` | OAuth with `state` and PKCE and without scopes; GitHub's token is used once and never stored; the database only has a hash of each session key; sessions last 7 days; the cookie has the prefix `__Host-` |
-| Resource exhaustion | `server`, `arena-store`, Compose | 10 uploads and 20 challenges per hour, 3 active bots per user, at most 200 waiting matches when a challenge is requested, 1 GiB for all stored programs together (`MAX_STORED_MIB`); body sizes and request times are limited; CPU, memory and process limits for every container |
+| Resource exhaustion | `server`, `arena-store`, Compose | 10 uploads and 20 challenges per hour, 3 active bots per user, at most 200 waiting matches when a challenge is requested, 1 GiB for all stored programs together (`MAX_STORED_MIB`); body sizes, request times and the number and age of connections are limited, and so is the time to send headers; CPU, memory and process limits for every container |
 | SQL injection | `arena-store` | Values are always bound as parameters |
 | Stolen database access | Compose | The server and the worker use a role that is not a superuser; the database has no published port |
 

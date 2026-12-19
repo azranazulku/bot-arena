@@ -6,7 +6,10 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use arena_store::{BotFiles, Limits, Store};
-use server::{App, GitHub, add_built_in_bots, parse_origin, parse_storage_limit, router};
+use server::{
+    App, ConnectionLimits, GitHub, add_built_in_bots, parse_origin, parse_storage_limit, router,
+    serve,
+};
 use tokio::net::TcpListener;
 
 /// Unused files in the directory of the bots are removed once they are this old.
@@ -65,7 +68,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
     };
     let listener = TcpListener::bind(variable("LISTEN")?).await?;
     tracing::info!("the server is available at {}", app.origin);
-    axum::serve(listener, router(app)).await?;
+    serve(listener, router(app), ConnectionLimits::default()).await;
     Ok(())
 }
 

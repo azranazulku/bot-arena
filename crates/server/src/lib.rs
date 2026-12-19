@@ -9,6 +9,7 @@ mod error;
 mod github;
 mod headers;
 mod matches;
+mod serve;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -27,6 +28,7 @@ use tower_http::timeout::TimeoutLayer;
 pub use built_in::add_built_in_bots;
 pub use error::ApiError;
 pub use github::GitHub;
+pub use serve::{ConnectionLimits, serve};
 
 /// Largest request body, except for uploads.
 const MAX_BODY: usize = 16 * 1024;
