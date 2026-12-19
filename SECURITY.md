@@ -39,3 +39,13 @@ The full version is meant to run on your own computer. There is no public server
 This could last until the runner's container is restarted. The code would still have no network, no access to the database or the stored files, no secrets, and no way to write to the container's file system except for the directory of the socket.
 
 Starting each match as another user would need the capabilities `SETUID` and `SETGID`. The container has no capabilities at all, and Docker's seccomp profile also blocks the alternative, user namespaces. Giving the runner these capabilities would make it more powerful for an attacker, so they are left out on purpose. If the runner may have been attacked, restart it and do not trust the results since then; `arena-cli verify` with both bots plays a match again and shows whether its replay is genuine.
+
+### Lower-priority issues
+
+These are known and not fixed:
+
+- **Misleading bot names:** A user can give a bot the same name as a built-in bot, or one with lookalike letters. The ladder shows the owner of each bot, but the list of matches does not.
+- **Matches that keep failing:** A single match is tried at most three times. A failed ladder match does not count as played, though, so a bot with fewer than 30 rated matches can be scheduled again right away. If its matches always fail, for example because its file is missing, this repeats without a limit and can hold up the ladder. Bots with more matches wait 10 minutes each time.
+- **One database role:** The server and the worker use the same role, which owns all tables. Somebody who takes over the worker could therefore also change users and sessions.
+- **Cookies on `localhost`:** Browsers share cookies between all ports of a host. Another app on `localhost` that is opened in the same browser receives the session cookie and could overwrite it.
+- **Files of retired bots:** They are never deleted and count towards the limit for stored programs. With enough uploads, the limit is reached, and the server then rejects new programs until it is raised.
