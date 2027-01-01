@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Builds the images of the server, the worker and the runner. See compose.yaml.
 
-FROM rust:1-slim-trixie@sha256:996ea1f6b13cbc7c6af06cca5e109a178aadc9717bfcd58ca64240f9bbc15e7c AS rust
+FROM rust:1-slim-trixie@sha256:80ef3a39857119e38e07dec5b547e64e0834a0454a94786fd3b4addf82d18f97 AS rust
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends clang lld make \
     && rm -rf /var/lib/apt/lists/*
